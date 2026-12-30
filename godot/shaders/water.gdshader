@@ -37,21 +37,23 @@ void fragment() {
 	vec4 c = texture(wave_map, p / 23.0 + vec2(0.031, -0.043) * now);
 	float fine = 1.0 - smoothstep(60.0, 900.0, dist), middle = 1.0 - smoothstep(900.0, 6000.0, dist);
 	vec2 tilt = ((a.xy - 0.5) * 0.42 + (b.yx - 0.5) * 0.36 * middle) * mix(0.3, 1.0, open) + (c.xy - 0.5) * 0.3 * fine * mix(0.55, 1.0, open);
-	tilt *= wave_strength;
+	// Rivers and lakes lie almost still, which is what makes them a mirror.
+	tilt *= wave_strength * mix(0.34, 1.0, open);
 	vec3 n = normalize(vec3(-tilt.x, 1.0, -tilt.y));
 	// Waves facing away are hidden behind others: never let the reflection look into the water.
 	n = normalize(n + view * max(0.0, 0.06 - dot(n, view)));
 
 	float lit = sun_visible(world_pos);
 	float facing = clamp(dot(n, view), 0.0, 1.0);
-	float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0) * mix(1.0, 0.72, smoothstep(300.0, 4000.0, dist) * open);
+	float mirror = 0.02 + 0.98 * pow(1.0 - facing, mix(3.0, 5.0, open)) * mix(1.0, 0.72, smoothstep(300.0, 4000.0, dist) * open);
+	mirror = max(mirror, mix(0.13, 0.02, open));
 	vec3 r = reflect(-view, n);
 	r.y = abs(r.y) + 0.02;
 	r = normalize(r);
 	vec3 sky = air_color(r);
 	// Mountains and shores mirror in the water: follow the reflected view over the height map.
 	if (shade_area.z > 0.0 && mirror > 0.03 && r.y < 0.75) {
-		vec3 line = normalize(mix(reflect(-view, vec3(0.0, 1.0, 0.0)), r, 0.35));
+		vec3 line = normalize(mix(reflect(-view, vec3(0.0, 1.0, 0.0)), r, mix(0.6, 0.35, open)));
 		float step_size = 55.0, along = 40.0;
 		for (int i = 0; i < 12; i++) {
 			vec3 q = world_pos + line * along;

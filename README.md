@@ -25,6 +25,12 @@ Other pilots, including late joiners, see your saved wrap, finish, canopy and ra
 aircraft you actually fly. If the host forces a plane, each pilot keeps their own look for that plane.
 These cosmetics travel in lobby profiles, not movement packets; missing or invalid looks use factory paint.
 
+### The Godot version
+
+The game is moving to Godot (`godot/`). Free flight, the hangar and the cockpit work; races, dogfights, sound and
+multiplayer are still only in the browser version. To play on Windows, install Godot 4.8 with .NET and the .NET 10 SDK,
+then double-click `play-godot.cmd`.
+
 ## Game modes
 - **Free flight** – pick a world (a seed or the Classic Canyon), take off from the runway (or start in the air) and explore. No gates, just flying.
 - **Race** – on a seeded world: a generated course for that seed (Easy / Medium / Hard, Sprint or Loop). On the Classic Canyon: Canyon Sprint (point to point) or Canyon Loop (laps). Against up to 5 AI pilots and your best-run ghost. Countdown, laps, missed-gate penalty (+3 s), split times vs your best, medals, local leaderboard.

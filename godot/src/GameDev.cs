@@ -13,7 +13,7 @@ namespace SkyRacers;
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
-///   --river height, --at x,y,z, --yaw degrees, --speed   set the place
+///   --river height, --city height, --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
@@ -79,6 +79,8 @@ public sealed partial class Game
             at = (v.X, v.Y + Number("river", 60), v.Z, v.Yaw * MathUtil.Deg2Rad, false);
         }
         if (Numbers("at") is { } p) (at.X, at.Y, at.Z) = (p[0], p[1], p[2]);
+        if (options.ContainsKey("city") && world.World.CitiesNear(at.X, at.Z, 30000).OrderBy(c => MathUtil.Hypot(c.X - at.X, c.Z - at.Z)).FirstOrDefault() is { } city)
+            at = (city.X, city.GroundY + Number("city", 60), city.Z + city.Radius * 0.8, 0, false);
         if (options.ContainsKey("runway"))
         {
             RunwayRect r = world.World.Airfield;

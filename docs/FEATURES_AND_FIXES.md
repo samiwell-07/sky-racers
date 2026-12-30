@@ -51,17 +51,19 @@ From the "six prompts" reel. Built in Godot only.
 | ID | Item | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
 | V-01 | Erosion noise: mountains with ridges and gullies | Copilot | Claimed | G-06 | `godot/core/World/` | Mountains look eroded, collision matches what is drawn, and the Classic Canyon course is unchanged |
-| V-02 | PBR materials: rock, snow and worn metal | Copilot | Claimed | G-06, G-07 | `godot/src/World/`, `godot/src/Jets/` | Rock, snow and jet metal each react to light differently |
-| V-03 | Wave shader: a moving sea | Copilot | Claimed | G-06 | `godot/src/World/` | The sea has waves, foam and sun glitter; rivers stay calm |
-| V-04 | Atmospheric scattering: sunset and haze | Copilot | Claimed | G-06 | `godot/src/World/` | Sky and distant haze change together from noon to sunset |
-| V-05 | Volumetric clouds you can fly through | Copilot | Claimed | V-04 | `godot/src/World/` | Clouds have depth and you can enter and leave them |
-| V-06 | Motion blur and colour grading | Copilot | Claimed | G-06 | `godot/src/Effects/` | The world blurs with speed, your jet and the HUD stay sharp, and it can be turned off |
+| V-02 | PBR materials: rock, snow and worn metal | Copilot | Done | G-06, G-07 | `godot/src/World/`, `godot/src/Jets/` | Rock, snow and jet metal each react to light differently |
+| V-03 | Wave shader: a moving sea | Copilot | Done | G-06 | `godot/src/World/` | The sea has waves, foam and sun glitter; rivers stay calm |
+| V-04 | Atmospheric scattering: sunset and haze | Copilot | Done | G-06 | `godot/src/World/` | Sky and distant haze change together from noon to sunset |
+| V-05 | Volumetric clouds you can fly through | Copilot | Done | V-04 | `godot/src/World/` | Clouds have depth and you can enter and leave them |
+| V-06 | Motion blur and colour grading | Copilot | Done | G-06 | `godot/src/Effects/` | The world blurs with speed, your jet and the HUD stay sharp, and it can be turned off |
 | V-07 | First-person cockpit: detailed 3D cockpit, live instruments, gloved hands on the stick and throttle that move with the controls and reach for the gear and light switches | Copilot | Claimed | G-07, G-08 | `godot/src/Cockpit/` | Hands follow every input, instruments show live values, and the view stays smooth on the target PC |
 | V-08 | Reflections: mountains and shores mirrored in calm water, worked out from the height map instead of drawing the world twice | Copilot | Claimed | G-06 | `godot/shaders/` | Rivers and lakes show the mountains around them and the frame time barely changes |
-| V-09 | Textures and normal maps on trees, buildings and jets | Copilot | Claimed | G-06, G-07 | `godot/assets/`, `godot/shaders/` | Leaves, bark, walls and jet skin show real detail up close |
-| V-10 | Soft shadows and ambient occlusion: trees, buildings and bridges darken the ground they stand on | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Nothing looks like it floats, at noon or at sunset |
-| V-11 | Particles: spray over water and dust over land when flying low | Copilot | Claimed | G-07 | `godot/src/Effects/` | Both appear only when low and fast, and match the ground below |
-| V-12 | Volumetric light: visible sunbeams past mountains and clouds | Copilot | Claimed | V-04, V-05 | `godot/shaders/` | Beams show when facing a low sun and can be turned off |
+| V-09 | Textures and normal maps on trees, buildings and jets | Copilot | Done | G-06, G-07 | `godot/assets/`, `godot/shaders/` | Leaves, bark, walls and jet skin show real detail up close |
+| V-10 | Soft shadows and ambient occlusion: trees, buildings and bridges darken the ground they stand on | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Nothing looks like it floats, at noon or at sunset |
+| V-11 | Particles: spray over water and dust over land when flying low | Copilot | Done | G-07 | `godot/src/Effects/` | Both appear only when low and fast, and match the ground below |
+| V-12 | Volumetric light: visible sunbeams past mountains and clouds | Copilot | Done | V-04, V-05 | `godot/shaders/` | Beams show when facing a low sun and can be turned off |
+| V-13 | Real forests: taller trees of different ages standing close together, with a dark forest floor | Copilot | Claimed | G-06 | `godot/core/Props/`, `godot/src/World/` | From low flight a forest looks closed and tall, and the frame time stays close to today's |
+| V-14 | Megacity: a huge city with very tall towers of different shapes, and small buildings between and around them | Copilot | Claimed | G-06 | `godot/core/World/Settlements/`, `godot/src/World/` | The skyline stands out from far away, no two streets look the same, and jets hit what they see |
 
 V-08 to V-12 come from the "12 words" reel. Not used from it: path tracing (far too slow on the target PC) and a photo
 sky (ours changes with the time of day). The other words are covered by V-01 to V-06.
@@ -73,7 +75,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | ID | Item | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
 | P-01 | View culling: do not draw what the camera cannot see (off screen, or hidden behind mountains) | Copilot | Claimed | G-06 | `godot/src/World/` | Draw counts drop when looking away, with nothing popping in when you turn fast |
-| P-02 | Frame-time test: the same flight every time, results saved to a file | - | Open | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
+| P-02 | Frame-time test: the same flight every time, results saved to a file | Copilot | Claimed | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
 | P-04 | Draw the scenery once per frame: it is drawn a second time only for the sun's shadow map | Copilot | Done | G-06 | `godot/shaders/` | Frame time on the target PC drops and the picture looks the same |
 | P-03 | Low, Medium and High quality levels, measured on the target PC | Copilot | Claimed | P-01, P-02, V-01 to V-06 | `godot/src/` | Each level's frame rate is written down here from a P-02 run |
 
@@ -82,6 +84,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | ID | Problem | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
+| F-02 | River banks look like a zigzag up close | - | Open | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
 
 ## 5. Game features
 
