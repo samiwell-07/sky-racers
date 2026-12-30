@@ -12,6 +12,8 @@ public sealed class JetModel
     public Node3D StabilizerLeft = null!, StabilizerRight = null!, AileronLeft = null!, AileronRight = null!, FlapLeft = null!, FlapRight = null!, Airbrake = null!;
     public readonly List<Node3D> Gear = new();
     public MeshInstance3D Canopy = null!;
+    /// <summary>Pilot, seat and canopy frame: in the cockpit view the detailed cockpit takes their place.</summary>
+    public MeshInstance3D Cabin = null!;
     /// <summary>Center of each exhaust opening and its radius.</summary>
     public readonly List<(Vector3 At, float Radius)> Nozzles = new();
     public readonly List<Vector3> FinTips = new();

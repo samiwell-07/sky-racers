@@ -51,6 +51,13 @@ public sealed partial class PostView : Node3D
     /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
     public (int Height, int Steps) CloudDetail { get; set; } = (270, 26);
 
+    /// <summary>Lets go of the camera, before this is replaced.</summary>
+    public void Release()
+    {
+        air.Unregister(post);
+        quad.QueueFree();
+    }
+
     /// <summary>Call when the camera jumps, so that one frame is not smeared.</summary>
     public void Cut() => cut = true;
 

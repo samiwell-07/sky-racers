@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+/// <summary>
+/// Development options (after "--"). They skip the menus and keep the player's settings file as it is.
+///   --shot file.png [--after 0.4,1.2]   fly, save pictures at these seconds, quit
+///   --profile                           measure what each part of the picture costs, quit
+///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
+///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
+///   --river height, --at x,y,z, --yaw degrees, --speed   set the place
+///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
+///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
+/// </summary>
+public sealed partial class Game
+{
+    private readonly Dictionary<string, string> options = new();
+    private bool development;
+    private FlightControls? scripted;
+    private Vector2? scriptedLook;
+    private Profiler? profiler;
+    private double flown, frames, busy, slowest;
+    private int settled, taken;
+
+    private void ReadOptions()
+    {
+        string[] raw = OS.GetCmdlineUserArgs();
+        for (int i = 0; i < raw.Length; i++)
+            if (raw[i].StartsWith("--")) options[raw[i][2..]] = i + 1 < raw.Length && !raw[i + 1].StartsWith("--") ? raw[++i] : "";
+        development = options.Count > 0;
+    }
+
+    private double Number(string name, double fallback) =>
+        options.TryGetValue(name, out string? v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ? n : fallback;
+
+    private double[]? Numbers(string name) =>
+        options.TryGetValue(name, out string? v) ? v.Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray() : null;
+
+    /// <summary>True if development options took over from the normal start.</summary>
+    private bool StartDevelopment()
+    {
+        if (!development) return false;
+        settings.Stored = false;
+        settings.TimeOfDay = Number("hour", settings.TimeOfDay);
+        settings.Clouds = Number("clouds", settings.Clouds);
+        settings.BlurStrength = Number("blur", settings.BlurStrength);
+        settings.JetId = options.GetValueOrDefault("jet", settings.JetId);
+        settings.CockpitView = options.GetValueOrDefault("view") == "cockpit";
+        settings.Quality = Enum.TryParse(options.GetValueOrDefault("quality", "High"), true, out Quality q) ? q : Quality.High;
+        settings.ClassicWorld = options.ContainsKey("classic");
+        settings.Seed = options.GetValueOrDefault("seed", "42");
+        if (Numbers("stick") is { } s) scripted = new FlightControls { Pitch = s[0], Roll = s[1], ThrottleLever = s[2] };
+        if (Numbers("look") is { } l) scriptedLook = new Vector2((float)l[0], (float)l[1]);
+        if (options.ContainsKey("shot") || options.ContainsKey("profile")) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        GetTree().Root.CloseRequested += () => GetTree().Quit();
+        Load(ChosenWorld(), () =>
+        {
+            Enum.TryParse(options.GetValueOrDefault("screen", "none"), true, out Screen screen);
+            if (screen is Screen.None or Screen.Pause) TakeOver();
+            else ToMenu();
+            if (screen == Screen.Pause) Pause();
+            else if (screen is not (Screen.None or Screen.Main)) menus.Open(screen);
+            for (int i = 0; i < Number("tab", 0); i++) menus.NextTab();
+        });
+        return true;
+    }
+
+    private (double X, double Y, double Z, double Yaw, bool Ground) DevelopmentPlace((double X, double Y, double Z, double Yaw, bool Ground) at)
+    {
+        if (options.ContainsKey("river"))
+        {
+            var v = Scenery.River(world.World, at.X, at.Z);
+            at = (v.X, v.Y + Number("river", 60), v.Z, v.Yaw * MathUtil.Deg2Rad, false);
+        }
+        if (Numbers("at") is { } p) (at.X, at.Y, at.Z) = (p[0], p[1], p[2]);
+        if (options.ContainsKey("runway"))
+        {
+            RunwayRect r = world.World.Airfield;
+            at = (r.X, r.Height + Aircraft.GearHeight, r.Z + r.HalfLength - 80, 0, true);
+        }
+        at.Yaw += Number("yaw", 0) * MathUtil.Deg2Rad;
+        return at;
+    }
+
+    /// <summary>For pictures and measurements: the jet waits until the world around it is complete.</summary>
+    private bool Frozen => options.ContainsKey("profile") || (options.ContainsKey("shot") && settled < 12);
+
+    private void Develop(double dt)
+    {
+        if (!development || phase == Phase.Loading) return;
+        if (settled < 12 && flown == 0)
+        {
+            settled = world.Settled ? settled + 1 : 0;
+            return;
+        }
+        if (options.ContainsKey("profile"))
+        {
+            Profile(dt);
+            return;
+        }
+        double before = flown;
+        flown += dt;
+        bool At(string name) => options.ContainsKey(name) && before < Number(name, 0) && flown >= Number(name, 0);
+        if (At("gear")) jet.GearDown = !jet.GearDown;
+        if (At("lamps")) jetView.LightsOn = !jetView.LightsOn;
+        foreach (string p in options.GetValueOrDefault("press", "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] part = p.Split('@');
+            double when = double.Parse(part[1], CultureInfo.InvariantCulture);
+            Key key = Enum.Parse<Key>(part[0]);
+            if (before < when && flown >= when) Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
+            if (before < when + 0.12 && flown >= when + 0.12) Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
+        }
+        if (!options.TryGetValue("shot", out string? path)) return;
+        if (flown > 0.5)
+        {
+            frames++;
+            busy += dt;
+            slowest = Math.Max(slowest, dt);
+        }
+        double[] times = Numbers("after") ?? new[] { 0.4 };
+        if (flown < times[taken]) return;
+        GD.Print($"SHOT at {time:0.0} s, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
+        // Several times make several pictures: name.png, name-1.png, ...
+        GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
+        if (++taken == times.Length) GetTree().Quit();
+    }
+
+    private void Profile(double dt)
+    {
+        if (profiler is null)
+        {
+            profiler = new Profiler(GetViewport().GetViewportRid());
+            float cover = post.Cover;
+            Viewport port = GetViewport();
+            float scale = port.Scaling3DScale;
+            profiler.Add("clouds", on => post.Cover = on ? cover : 0);
+            profiler.Add("full-screen pass", on => post.Enabled = on);
+            profiler.Add("glow", on => world.Air.Environment.GlowEnabled = on);
+            profiler.Add("ground and water", on => world.Terrain.Visible = on);
+            profiler.Add("trees and buildings", on => world.Trees.Visible = on);
+            profiler.Add("jet", on => jetView.Visible = on);
+            profiler.Add("instruments on screen", on => hud.Visible = on);
+            profiler.Add("anything but the sky", on =>
+            {
+                post.Cover = on ? cover : 0;
+                post.Enabled = world.Terrain.Visible = world.Trees.Visible = jetView.Visible = world.Air.Environment.GlowEnabled = on;
+            });
+            profiler.Add("sun shadow map", on => world.Air.Sun.ShadowEnabled = on);
+            profiler.Add("a third of the pixels", on => port.Scaling3DScale = on ? scale : scale * 0.8165f);
+        }
+        if (profiler.Step(dt)) GetTree().Quit();
+    }
+}

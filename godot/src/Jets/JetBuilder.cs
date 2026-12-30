@@ -20,7 +20,7 @@ public sealed class JetBuilder
 {
     private readonly JetDesign d;
     private readonly AirView air;
-    private readonly MeshWriter paint = new(), dark = new(), rubber = new();
+    private readonly MeshWriter paint = new(), dark = new() { WideColors = true }, cabin = new() { WideColors = true };
     private readonly List<ShaderMaterial> materials = new();
     private readonly JetModel model = new();
     private ShaderMaterial paintMaterial = null!, darkMaterial = null!, rubberMaterial = null!;
@@ -68,6 +68,7 @@ public sealed class JetBuilder
         if (d.Stores) Stores();
         Part(model.Root, "body", paint, paintMaterial);
         Part(model.Root, "body-dark", dark, darkMaterial);
+        model.Cabin = Part(model.Root, "cabin", cabin, darkMaterial);
         var canopy = new MeshWriter();
         Ellipsoid(canopy, V(0, d.Canopy.Y, d.Canopy.Z), V(d.Canopy.Width, d.Canopy.Height, d.Canopy.Length), Plain, 36, 20);
         model.Canopy = Part(model.Root, "canopy", canopy, glassMaterial);
@@ -191,10 +192,10 @@ public sealed class JetBuilder
         Ellipsoid(paint, V(0, spine, 0.1), V(d.Canopy.Width * 0.8, 0.26, 4.2), Plain, 24, 24);
         // Cockpit shell, seat and pilot under the glass.
         CanopyShape c = d.Canopy;
-        Ellipsoid(dark, V(0, c.Y - 0.1, c.Z), V(c.Width * 0.94, c.Height * 0.55, c.Length * 0.96), Plain, 28, 16);
-        dark.Box(stackalloc[] { V(-0.24, c.Y, c.Z + 0.35), V(0.24, c.Y, c.Z + 0.35), V(0.24, c.Y, c.Z + 0.6), V(-0.24, c.Y, c.Z + 0.6), V(-0.2, c.Y + c.Height * 0.72, c.Z + 0.55), V(0.2, c.Y + c.Height * 0.72, c.Z + 0.55), V(0.2, c.Y + c.Height * 0.72, c.Z + 0.75), V(-0.2, c.Y + c.Height * 0.72, c.Z + 0.75) }, Plain);
-        Ellipsoid(dark, V(0, c.Y + c.Height * 0.5, c.Z + 0.15), V(0.15, 0.17, 0.18), new Color(5.5f, 5.6f, 5.7f), 16, 12);
-        Ellipsoid(dark, V(0, c.Y + c.Height * 0.47, c.Z + 0.03), V(0.12, 0.09, 0.1), new Color(0.25f, 0.25f, 0.3f), 12, 8);
+        Ellipsoid(cabin, V(0, c.Y - 0.1, c.Z), V(c.Width * 0.94, c.Height * 0.55, c.Length * 0.96), Plain, 28, 16);
+        cabin.Box(stackalloc[] { V(-0.24, c.Y, c.Z + 0.35), V(0.24, c.Y, c.Z + 0.35), V(0.24, c.Y, c.Z + 0.6), V(-0.24, c.Y, c.Z + 0.6), V(-0.2, c.Y + c.Height * 0.72, c.Z + 0.55), V(0.2, c.Y + c.Height * 0.72, c.Z + 0.55), V(0.2, c.Y + c.Height * 0.72, c.Z + 0.75), V(-0.2, c.Y + c.Height * 0.72, c.Z + 0.75) }, Plain);
+        Ellipsoid(cabin, V(0, c.Y + c.Height * 0.5, c.Z + 0.15), V(0.15, 0.17, 0.18), new Color(5.5f, 5.6f, 5.7f), 16, 12);
+        Ellipsoid(cabin, V(0, c.Y + c.Height * 0.47, c.Z + 0.03), V(0.12, 0.09, 0.1), new Color(0.25f, 0.25f, 0.3f), 12, 8);
         // Frame around the glass and one bow in front of the pilot.
         for (int k = 0; k < 2; k++)
         {
@@ -202,7 +203,7 @@ public sealed class JetBuilder
             for (int i = 0; i < 14; i++)
             {
                 double a0 = Math.PI * i / 14, a1 = Math.PI * (i + 1) / 14;
-                dark.Beam(V(Math.Cos(a0) * c.Width * s, c.Y + Math.Sin(a0) * c.Height * s, z), V(Math.Cos(a1) * c.Width * s, c.Y + Math.Sin(a1) * c.Height * s, z), 0.055f, Plain);
+                cabin.Beam(V(Math.Cos(a0) * c.Width * s, c.Y + Math.Sin(a0) * c.Height * s, z), V(Math.Cos(a1) * c.Width * s, c.Y + Math.Sin(a1) * c.Height * s, z), 0.055f, Plain);
             }
         }
 
@@ -448,7 +449,7 @@ public sealed class JetBuilder
     {
         Node3D pivot = Pivot(V(x, y, z));
         double length = Aircraft.GearHeight + y - wheel;
-        MeshWriter strut = new(), tire = new();
+        MeshWriter strut = new() { WideColors = true }, tire = new() { WideColors = true };
         var bright = new Color(4.6f, 4.7f, 4.8f);
         strut.Beam(V(0, 0.1, 0), V(0, -length * 0.55, 0), 0.17f, bright);
         strut.Beam(V(0, -length * 0.5, 0), V(0, -length, 0), 0.1f, new Color(9, 9, 9));

@@ -91,8 +91,24 @@ public sealed partial class AirView : Node3D
         m.SetShaderParameter("haze_density", 0.00013f * haze);
         m.SetShaderParameter("cloud_map", Noise.Texture);
         m.SetShaderParameter("cloud_cover", cloudCover);
+        if (hallPower <= 0) return;
+        m.SetShaderParameter("indoor", 1f);
+        m.SetShaderParameter("hall_axis", hallDoor);
+        m.SetShaderParameter("hall_power", hallPower);
     }
 
+    /// <summary>Lamp light instead of sky light, for the hangar.</summary>
+    public void Indoors(Vector3 light, Vector3 door, float power)
+    {
+        skyLight = light;
+        hallDoor = door;
+        hallPower = power;
+        Environment.TonemapExposure = 1.15f;
+        foreach (ShaderMaterial m in materials) Apply(m);
+    }
+
+    private Vector3 hallDoor;
+    private float hallPower;
     private float haze = 1, cloudCover;
 
     /// <summary>Moves the clouds' shadows along with the clouds.</summary>

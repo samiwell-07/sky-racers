@@ -1,0 +1,474 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+public enum Phase { Loading, Menu, Hangar, Flying, Paused }
+
+/// <summary>
+/// The game itself: builds worlds, runs the flight, and switches between flying, menus and hangar.
+/// Development options are in GameDev.cs.
+/// </summary>
+public sealed partial class Game : Node3D
+{
+    private Settings settings = null!;
+    private Controls controls = null!;
+    private readonly FlightCamera view = new();
+    private readonly FlightData data = new();
+    private readonly ImpactTracker impacts = new();
+    private readonly GTolerance pilot = new();
+    private readonly Vec3[] points = new Vec3[Aircraft.CollisionPoints.Length];
+    private Menus menus = null!;
+    private FlightHud hud = null!;
+    private HangarView? hangar;
+
+    // The world and what flies in it; replaced as a whole when another world is chosen.
+    private Node3D? scene;
+    private WorldView world = null!;
+    private PostView post = null!;
+    private Weather weather = null!;
+    private Aircraft jet = null!;
+    private JetView jetView = null!;
+    private CockpitView cockpit = null!;
+    private GroundHandling wheels = null!;
+    private WorldSpec shownWorld;
+
+    private Phase phase = Phase.Loading;
+    private Action? whenReady;
+    private int waited, mostPending;
+    private double time, respawn, orbitHeight;
+    private FlightControls stick;
+
+    public override void _Ready()
+    {
+        ReadOptions();
+        settings = Settings.Load();
+        controls = new Controls(settings);
+        AddChild(controls);
+        AddChild(view.Camera);
+        var layer = new CanvasLayer();
+        AddChild(layer);
+        hud = new FlightHud(data, view.Camera, controls, settings) { Visible = false };
+        layer.AddChild(hud);
+        menus = new Menus(settings, controls)
+        {
+            Fly = StartFlight, Resume = Resume, Restart = () => { Spawn(); Resume(); }, Leave = ToMenu, Quit = () => GetTree().Quit(),
+            Changed = ApplySettings, ShowJet = (id, look) => hangar?.Show(id, look), Opened = ScreenOpened, Progress = () => mostPending == 0 ? 0 : 1 - world.Pending / (float)mostPending,
+        };
+        layer.AddChild(menus);
+        view.View = settings.CockpitView ? View.Cockpit : View.Chase;
+        if (StartDevelopment()) return;
+        Load(ChosenWorld(), ToMenu);
+    }
+
+    // ------------------------------------------------------------------ worlds
+
+    private WorldSpec ChosenWorld()
+    {
+        if (settings.ClassicWorld) return WorldSpec.Classic;
+        if (settings.Seed.Trim().Length == 0) settings.Seed = GD.Randi().ToString();
+        return WorldSpec.Seeded(Rng.SeedFromText(settings.Seed));
+    }
+
+    /// <summary>Shows the loading screen, builds the world, then calls `ready`.</summary>
+    private void Load(WorldSpec spec, Action ready)
+    {
+        phase = Phase.Loading;
+        whenReady = () =>
+        {
+            Build(spec);
+            whenReady = ready;
+        };
+        waited = 0;
+        controls.Flying = false;
+        hud.Visible = false;
+        menus.Open(Screen.Loading);
+    }
+
+    private void Build(WorldSpec spec)
+    {
+        if (scene is not null)
+        {
+            RemoveChild(scene);
+            post.Release();
+            scene.QueueFree();
+        }
+        shownWorld = spec;
+        scene = new Node3D { Name = "Scene" };
+        AddChild(scene);
+        world = new WorldView(spec);
+        scene.AddChild(world);
+        post = new PostView(world.Air, view.Camera);
+        scene.AddChild(post);
+        weather = new Weather(world.World, settings.Weather);
+        wheels = new GroundHandling(world.World.Airfield);
+        cockpit = new CockpitView(world.Air, data) { Visible = false };
+        scene.AddChild(cockpit);
+        jet = null!;
+        MakeJet();
+        ApplySettings();
+        orbitHeight = FlyoverHeight();
+        waited = mostPending = 0;
+        SpawnPoint s = world.World.AirSpawn;
+        view.Camera.Position = new Vector3((float)s.X, (float)orbitHeight, (float)s.Z);
+    }
+
+    /// <summary>The chosen jet in its chosen paint.</summary>
+    private void MakeJet()
+    {
+        JetDefinition def = JetCatalog.Get(settings.JetId);
+        if (jet is not null)
+        {
+            scene!.RemoveChild(jetView);
+            jetView.QueueFree();
+        }
+        jet = new Aircraft(def);
+        jetView = new JetView(def, settings.Look, world.Air);
+        scene!.AddChild(jetView);
+    }
+
+    private void ApplySettings()
+    {
+        if (scene is null) return;
+        world.Air.SetTime(settings.TimeOfDay);
+        post.Cover = (float)settings.Clouds;
+        post.MotionBlur = (float)settings.BlurStrength;
+        weather.Settings = settings.Weather;
+        data.RadarRange = settings.RadarRange;
+        (Color fabric, Color leather) = settings.Gloves switch
+        {
+            GloveColor.Sand => (new Color(0.30f, 0.225f, 0.13f), new Color(0.13f, 0.085f, 0.045f)),
+            GloveColor.Black => (new Color(0.022f, 0.022f, 0.024f), new Color(0.034f, 0.033f, 0.033f)),
+            GloveColor.Navy => (new Color(0.028f, 0.045f, 0.095f), new Color(0.040f, 0.040f, 0.044f)),
+            GloveColor.Orange => (new Color(0.52f, 0.13f, 0.016f), new Color(0.045f, 0.041f, 0.038f)),
+            _ => (new Color(0.092f, 0.108f, 0.066f), new Color(0.052f, 0.047f, 0.041f)),
+        };
+        cockpit.SetGloves(fabric, leather);
+        if (jet.Definition.Id != settings.JetId) MakeJet();
+        ApplyQuality();
+        if (development) return;
+        var mode = settings.Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed;
+        if (DisplayServer.WindowGetMode() != mode) DisplayServer.WindowSetMode(mode);
+    }
+
+    private void ApplyQuality()
+    {
+        Viewport port = GetViewport();
+        (float pixels, int cloudRows, int cloudSteps, int shadow, double detail, double trees) = settings.Quality switch
+        {
+            Quality.Low => (0.67f, 160, 16, 1024, 0.85, 2600),
+            Quality.High => (1f, 324, 30, 4096, 1.3, 5200),
+            _ => (0.85f, 216, 22, 2048, 1.0, 3800),
+        };
+        port.Scaling3DScale = pixels;
+        port.Msaa3D = settings.Quality == Quality.High ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        post.CloudDetail = (cloudRows, cloudSteps);
+        RenderingServer.DirectionalShadowAtlasSetSize(shadow, true);
+        world.Terrain.Detail = detail;
+        world.Trees.ViewDistance = trees;
+    }
+
+    // ------------------------------------------------------------------ screens
+
+    private void ScreenOpened(Screen s)
+    {
+        bool inside = s == Screen.Hangar;
+        if (inside && hangar is null)
+        {
+            hangar = new HangarView();
+            menus.GetParent().AddChild(hangar);
+            menus.GetParent().MoveChild(hangar, 0);
+        }
+        if (inside == (phase == Phase.Hangar)) return;
+        // Only one of the two worlds is drawn at a time.
+        if (hangar is not null) hangar.Visible = inside;
+        GetViewport().Disable3D = inside;
+        if (inside) phase = Phase.Hangar;
+        else if (phase == Phase.Hangar)
+        {
+            phase = Phase.Menu;
+            MakeJet();
+            ApplySettings();
+        }
+    }
+
+    private void ToMenu()
+    {
+        controls.Flying = false;
+        controls.Clear();
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        hud.Visible = false;
+        respawn = 0;
+        phase = Phase.Menu;
+        cockpit.Visible = false;
+        jetView.Visible = jetView.ShowBody = true;
+        jetView.OpenCockpit(null);
+        jetView.ResetTrails();
+        world.Air.Sun.DirectionalShadowMaxDistance = 160;
+        post.Blackout = post.Redout = 0;
+        menus.Close();
+        menus.Open(Screen.Main);
+        post.Cut();
+    }
+
+    private void StartFlight()
+    {
+        WorldSpec spec = ChosenWorld();
+        settings.Save();
+        if (scene is null || spec != shownWorld)
+        {
+            Load(spec, TakeOver);
+            return;
+        }
+        TakeOver();
+    }
+
+    /// <summary>Hands the jet to the player.</summary>
+    private void TakeOver()
+    {
+        ApplySettings();
+        view.View = settings.CockpitView ? View.Cockpit : View.Chase;
+        view.Camera.HOffset = 0;
+        Spawn();
+        Resume();
+        hud.Say(jet.GearDown ? "Full throttle, then pull gently" : "", 5);
+    }
+
+    private void Resume()
+    {
+        menus.Close();
+        controls.Clear();
+        controls.Flying = true;
+        hud.Visible = true;
+        Input.MouseMode = development ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
+        phase = Phase.Flying;
+    }
+
+    private void Pause()
+    {
+        phase = Phase.Paused;
+        controls.Flying = false;
+        hud.Visible = false;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        menus.Open(Screen.Pause);
+    }
+
+    // ------------------------------------------------------------------ flying
+
+    private void Spawn()
+    {
+        var (x, y, z, yaw, ground) = StartPlace();
+        jet.Reset(new Vec3(x, y, z), new Quat().SetFromEulerYXZ(0, yaw, 0), ground ? 0 : Number("speed", SpawnConfig.Speed), ground ? 0 : 0.6, ground);
+        wheels.Reset(ground, yaw);
+        impacts.Reset();
+        pilot.Reset();
+        respawn = 0;
+        stick = default;
+        cockpit.Settle(ground);
+        jetView.Visible = true;
+        jetView.ResetTrails();
+        jetView.Refresh(jet, 1, view.Camera.Position, 0);
+        view.Snap(jetView.Model.Root.GlobalTransform);
+        post.Cut();
+    }
+
+    private (double X, double Y, double Z, double Yaw, bool Ground) StartPlace()
+    {
+        IWorld w = world.World;
+        if (settings.StartOnRunway && !development)
+        {
+            RunwayRect r = w.Airfield;
+            return (r.X, r.Height + Aircraft.GearHeight, r.Z + r.HalfLength - 80, 0, true);
+        }
+        SpawnPoint s = w.AirSpawn;
+        return DevelopmentPlace((s.X, world.Ground.GetSurfaceHeight(s.X, s.Z) + SpawnConfig.HeightAboveGround, s.Z, s.Heading, false));
+    }
+
+    public override void _PhysicsProcess(double dt)
+    {
+        if (phase != Phase.Flying || Frozen) return;
+        if (respawn > 0)
+        {
+            respawn -= dt;
+            if (respawn <= 0) Spawn();
+            return;
+        }
+        weather.Tick(dt);
+        impacts.Tick(dt);
+        weather.Apply(jet.Flight, world.Collision.AltitudeAboveGround(jet.Position));
+        stick = scripted ?? controls.Read();
+        if (pilot.Unconscious) stick = default;
+        jet.Airbrake = controls.Held(GameAction.Airbrake);
+        jet.FixedUpdate(dt, stick);
+        if (wheels.Update(jet, dt) == GroundEvent.HardLanding)
+        {
+            Crash(CrashReason.HardLanding);
+            return;
+        }
+        jet.WorldPoints(points);
+        Impact hit = impacts.Apply(world.Collision.Check(points), jet);
+        if (hit.Kind == ImpactKind.Crash || hit.Destroyed) Crash(hit.Reason);
+        else if (hit.Kind == ImpactKind.Damage)
+        {
+            view.Impulse = 0.8;
+            hud.Say(hit.Tree ? "Hit a tree" : "Scraped the ground", 1.5);
+        }
+    }
+
+    private void Crash(CrashReason reason)
+    {
+        if (development) GD.Print($"Crash: {reason}");
+        respawn = ImpactTracker.RespawnDelay;
+        jetView.Visible = false;
+        view.Impulse = 1.5;
+    }
+
+    private static Vector3 ToGodot(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+    public override void _Process(double dt)
+    {
+        if (controls.Pressed(GameAction.Fullscreen) && phase == Phase.Flying)
+        {
+            settings.Fullscreen = !settings.Fullscreen;
+            ApplySettings();
+        }
+        switch (phase)
+        {
+            case Phase.Loading:
+                Loading(dt);
+                break;
+            case Phase.Menu:
+                time += dt;
+                Flyover(dt);
+                break;
+            case Phase.Flying:
+                time += dt;
+                Buttons();
+                Show(dt);
+                break;
+            case Phase.Paused:
+                post.Refresh(ToGodot(weather.Wind), 0);
+                break;
+        }
+        Develop(dt);
+    }
+
+    private void Loading(double dt)
+    {
+        // One frame first, so the loading screen itself is seen.
+        if (++waited < 3) return;
+        if (waited == 3)
+        {
+            Action build = whenReady!;
+            whenReady = null;
+            build();
+            waited = 3;
+            return;
+        }
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        mostPending = Math.Max(mostPending, world.Pending);
+        bool enough = waited > 8 && world.Settled;
+        if (!enough) return;
+        Action ready = whenReady!;
+        whenReady = null;
+        ready();
+    }
+
+    private void Buttons()
+    {
+        if (controls.Pressed(GameAction.Camera)) view.View = view.View == View.Chase ? View.Cockpit : View.Chase;
+        if (controls.Pressed(GameAction.Gear) && !wheels.Grounded) jet.GearDown = !jet.GearDown;
+        if (controls.Pressed(GameAction.Lights)) jetView.LightsOn = !jetView.LightsOn;
+        if (controls.Pressed(GameAction.Respawn)) Spawn();
+        if (controls.Pressed(GameAction.Help)) hud.ShowHelp = !hud.ShowHelp;
+        if (controls.Pressed(GameAction.RadarZoom))
+        {
+            data.RadarRange = settings.RadarRange = FlightHud.NextRange(settings.RadarRange);
+            cockpit.PressRadar();
+        }
+        if (controls.Pressed(GameAction.Pause)) Pause();
+    }
+
+    /// <summary>Draws the flight: jet, camera, cockpit, instruments, air.</summary>
+    private void Show(double dt)
+    {
+        FlightTelemetry t = jet.Flight.Telemetry;
+        double agl = world.Collision.AltitudeAboveGround(jet.Position);
+        jetView.Refresh(jet, Engine.GetPhysicsInterpolationFraction(), view.Camera.GlobalPosition, dt);
+        CanopyShape canopy = JetDesign.Get(jet.Definition.Id).Canopy;
+        var eye = new Vector3(0, (float)(canopy.Y + canopy.Height * 0.55), (float)canopy.Z);
+        view.Refresh(jetView.Model.Root.GlobalTransform, eye, t, scriptedLook ?? controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
+        bool inside = view.View == View.Cockpit && respawn <= 0, pullUp = respawn <= 0 && !wheels.Grounded && world.Collision.TerrainAhead(jet.Position, jet.Flight.State.Velocity, 2.5);
+        // From the cockpit you see your own wings only over the shoulder.
+        jetView.ShowBody = !inside || Math.Abs(view.Head.Basis.GetEuler().Y) > 0.6f;
+        jetView.OpenCockpit(inside ? eye : null);
+        cockpit.Visible = inside;
+        world.Air.Sun.DirectionalShadowMaxDistance = inside ? 2.5f : 160;
+        data.Read(jet, agl, pullUp, wheels.Grounded, jetView.LightsOn, dt);
+        Contacts();
+        if (inside)
+        {
+            cockpit.WantGear = jet.GearDown;
+            cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
+        }
+        hud.InCockpit = view.View == View.Cockpit;
+        hud.RespawnIn = respawn;
+        pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
+        post.Blackout = (float)pilot.Blackout;
+        post.Redout = (float)pilot.Redout;
+        post.SharpDistance = inside ? 4 : 42;
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        post.Refresh(ToGodot(weather.Wind), dt);
+    }
+
+    private void Contacts()
+    {
+        data.Contacts.Clear();
+        RunwayRect r = world.World.Airfield;
+        data.Contacts.Add(new Contact(ContactKind.Airfield, new Vec3(r.X, r.Height, r.Z), "BASE"));
+    }
+
+    // ------------------------------------------------------------------ behind the main menu
+
+    private const double FlyoverRadius = 1100, FlyoverSpeed = 118;
+
+    /// <summary>One height at which a circle around the start clears every hill.</summary>
+    private double FlyoverHeight()
+    {
+        SpawnPoint s = world.World.AirSpawn;
+        double top = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            double a = i / 64.0 * Math.PI * 2;
+            foreach (double r in new[] { 0.94, 1, 1.06 }) top = Math.Max(top, world.Ground.GetSurfaceHeight(s.X + Math.Sin(a) * FlyoverRadius * r, s.Z + Math.Cos(a) * FlyoverRadius * r));
+        }
+        return top + 95;
+    }
+
+    /// <summary>The player's jet flies a wide circle while a slow camera moves around it.</summary>
+    private void Flyover(double dt)
+    {
+        SpawnPoint s = world.World.AirSpawn;
+        double a = time * FlyoverSpeed / FlyoverRadius, bob = Math.Sin(time * 0.31) * 8;
+        var at = new Vec3(s.X + Math.Sin(a) * FlyoverRadius, orbitHeight + bob, s.Z + Math.Cos(a) * FlyoverRadius);
+        // Flying counterclockwise seen from above: the nose is a quarter turn ahead.
+        jet.Reset(at, new Quat().SetFromEulerYXZ(0.05, a - Math.PI / 2, 0.62 + Math.Sin(time * 0.5) * 0.05), FlyoverSpeed, 0.7);
+        jetView.Refresh(jet, 1, view.Camera.GlobalPosition, dt);
+        jetView.ShowBody = true;
+        double turn = 0.9 + Math.Sin(time * 0.055) * 1.5, lift = 0.16 + Math.Sin(time * 0.043 + 1) * 0.12;
+        Transform3D pose = jetView.Model.Root.GlobalTransform;
+        var level = new Basis(Vector3.Up, (float)(a - Math.PI / 2));
+        Vector3 offset = level * new Vector3((float)(Math.Sin(turn) * Math.Cos(lift)), (float)Math.Sin(lift), (float)(Math.Cos(turn) * Math.Cos(lift))) * 26;
+        view.Camera.Fov = 42;
+        view.Camera.HOffset = -5.2f;
+        view.Camera.LookAtFromPosition(pose.Origin + offset, pose.Origin + Vector3.Up * 0.6f, Vector3.Up);
+        weather.Tick(dt);
+        post.SharpDistance = 60;
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        post.Refresh(ToGodot(weather.Wind), dt);
+    }
+}

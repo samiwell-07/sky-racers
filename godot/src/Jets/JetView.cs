@@ -114,8 +114,21 @@ public sealed partial class JetView : Node3D
 
     public JetModel Model { get; }
     public bool LightsOn { get; set; } = true;
-    /// <summary>Hidden in the cockpit view; flames and vapor stay.</summary>
+    /// <summary>The whole jet; its trails stay in any case.</summary>
     public bool ShowBody { get => Model.Root.Visible; set => Model.Root.Visible = value; }
+
+    /// <summary>Makes room for the detailed cockpit around the pilot's eyes (jet axes); null closes the jet again.</summary>
+    public void OpenCockpit(Vector3? eye)
+    {
+        bool open = eye is not null;
+        if (Model.Cabin.Visible != open) return;
+        Model.Cabin.Visible = Model.Canopy.Visible = !open;
+        foreach (ShaderMaterial m in Model.Materials)
+        {
+            m.SetShaderParameter("cut_at", (eye ?? Vector3.Zero) + new Vector3(0, -0.35f, -0.4f));
+            m.SetShaderParameter("cut_half", open ? new Vector3(0.50f, 0.55f, 1.05f) : Vector3.Zero);
+        }
+    }
 
     private static GradientTexture2D? glow;
 

@@ -9,6 +9,7 @@ using SkyRacers.Core;
 namespace SkyRacers;
 
 public enum Quality { Low, Medium, High }
+public enum GloveColor { Olive, Sand, Black, Navy, Orange }
 
 /// <summary>Everything the player can change. Saved as settings.json in the game's user folder.</summary>
 public sealed class Settings
@@ -16,6 +17,10 @@ public sealed class Settings
     public string PlayerName { get; set; } = "Pilot";
     public string JetId { get; set; } = "falcon";
     public Dictionary<string, JetLook> Looks { get; set; } = new();
+
+    public GloveColor Gloves { get; set; }
+    /// <summary>Flights start in the cockpit.</summary>
+    public bool CockpitView { get; set; } = true;
 
     public Quality Quality { get; set; } = Quality.Medium;
     /// <summary>0 = off, 1 = normal, 2 = strong.</summary>
@@ -63,6 +68,9 @@ public sealed class Settings
     [JsonIgnore] public WeatherSettings Weather => new(WindSpeed, WindDirection, Turbulence);
     [JsonIgnore] public JetLook Look => Looks.GetValueOrDefault(JetId) ?? JetLook.Factory;
 
+    /// <summary>False in development runs, which must not change the player's file.</summary>
+    [JsonIgnore] public bool Stored { get; set; } = true;
+
     /// <summary>Raised after Save().</summary>
     public event Action? Changed;
 
@@ -86,6 +94,7 @@ public sealed class Settings
     public bool Save()
     {
         Changed?.Invoke();
+        if (!Stored) return true;
         try
         {
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));

@@ -119,6 +119,8 @@ public sealed partial class Controls : Node
     public void Clear()
     {
         held.Clear();
+        // A key that is still down, like the Escape that closed a menu, counts only when pressed again.
+        foreach (GameAction a in Enum.GetValues<GameAction>()) if (Down(a)) held.Add(a);
         pressed.Clear();
         keyPitch = keyRoll = mousePitch = mouseRoll = wheel = 0;
         look = Vector2.Zero;
@@ -169,13 +171,14 @@ public sealed partial class Controls : Node
         return false;
     }
 
+    /// <summary>Alt+F4 and Alt+Tab are not for the jet.</summary>
+    private bool Down(GameAction a) => !Capturing && !KeyDown(Key.Alt) && (KeysOf(a).Any(KeyDown) || (ButtonOf(a) is { } b && PadDown(b)));
+
     public override void _Process(double dt)
     {
         foreach (GameAction a in Enum.GetValues<GameAction>())
         {
-            bool down = !Capturing && (KeysOf(a).Any(KeyDown) || (ButtonOf(a) is { } b && PadDown(b)));
-            // Alt+F4 and Alt+Tab are not for the jet.
-            if (down && KeyDown(Key.Alt)) down = false;
+            bool down = Down(a);
             if (down && held.Add(a)) pressed.Add(a);
             else if (!down) held.Remove(a);
         }

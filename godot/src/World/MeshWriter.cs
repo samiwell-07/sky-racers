@@ -12,6 +12,8 @@ public sealed class MeshWriter
     private readonly List<Vector2> uvs = new();
 
     public int Triangles => positions.Count / 3;
+    /// <summary>Colors may go up to 10, for shaders that undo it: stored as the root of a tenth.</summary>
+    public bool WideColors { get; init; }
 
     /// <summary>A corner; give corners clockwise as seen from outside.</summary>
     public void Add(Vector3 p, Vector3 n, Color c, Vector2 uv = default)
@@ -64,7 +66,7 @@ public sealed class MeshWriter
         a.Resize((int)Mesh.ArrayType.Max);
         a[(int)Mesh.ArrayType.Vertex] = positions.ToArray();
         a[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-        a[(int)Mesh.ArrayType.Color] = colors.ToArray();
+        a[(int)Mesh.ArrayType.Color] = WideColors ? colors.ConvertAll(c => new Color(Mathf.Sqrt(c.R / 10), Mathf.Sqrt(c.G / 10), Mathf.Sqrt(c.B / 10), c.A)).ToArray() : colors.ToArray();
         a[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a);
         if (material is not null) mesh.SurfaceSetMaterial(0, material);

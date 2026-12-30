@@ -16,6 +16,9 @@ uniform float wear = 1.0;
 // Where the exhausts are (z), for soot.
 uniform float tail_z = 8.0;
 uniform float ghost = 1.0;
+// Left open for the detailed cockpit: middle and half size.
+uniform vec3 cut_at = vec3(0.0);
+uniform vec3 cut_half = vec3(0.0);
 
 varying vec3 local;
 varying vec3 local_normal;
@@ -50,6 +53,9 @@ vec3 camouflage(vec2 p) {
 }
 
 void fragment() {
+	if (all(lessThan(abs(local - cut_at), cut_half)) || (ghost < 1.0 && fract(dot(floor(FRAGCOORD.xy), vec2(0.5, 0.25))) + 0.01 > ghost)) {
+		discard;
+	}
 	vec3 a = abs(local_normal);
 	bool flat_part = a.y > 0.62;
 	vec2 p = flat_part ? local.xz : local.yz;
@@ -99,8 +105,6 @@ void fragment() {
 	ROUGHNESS = rough;
 	EMISSION = soft_light(albedo, metal, rough, n, view, 1.0 - gap * 0.5);
 	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	ALPHA = ghost >= 1.0 ? 1.0 : step(fract(dot(floor(FRAGCOORD.xy), vec2(0.5, 0.25))) + 0.01, ghost);
 }
 
 void light() {
