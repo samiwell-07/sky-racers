@@ -57,6 +57,14 @@ From the "six prompts" reel. Built in Godot only.
 | V-05 | Volumetric clouds you can fly through | Copilot | Claimed | V-04 | `godot/src/World/` | Clouds have depth and you can enter and leave them |
 | V-06 | Motion blur and colour grading | Copilot | Claimed | G-06 | `godot/src/Effects/` | The world blurs with speed, your jet and the HUD stay sharp, and it can be turned off |
 | V-07 | First-person cockpit: detailed 3D cockpit, live instruments, gloved hands on the stick and throttle that move with the controls and reach for the gear and light switches | Copilot | Claimed | G-07, G-08 | `godot/src/Cockpit/` | Hands follow every input, instruments show live values, and the view stays smooth on the target PC |
+| V-08 | Reflections: mountains and shores mirrored in calm water, worked out from the height map instead of drawing the world twice | Copilot | Claimed | G-06 | `godot/shaders/` | Rivers and lakes show the mountains around them and the frame time barely changes |
+| V-09 | Textures and normal maps on trees, buildings and jets | Copilot | Claimed | G-06, G-07 | `godot/assets/`, `godot/shaders/` | Leaves, bark, walls and jet skin show real detail up close |
+| V-10 | Soft shadows and ambient occlusion: trees, buildings and bridges darken the ground they stand on | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Nothing looks like it floats, at noon or at sunset |
+| V-11 | Particles: spray over water and dust over land when flying low | Copilot | Claimed | G-07 | `godot/src/Effects/` | Both appear only when low and fast, and match the ground below |
+| V-12 | Volumetric light: visible sunbeams past mountains and clouds | Copilot | Claimed | V-04, V-05 | `godot/shaders/` | Beams show when facing a low sun and can be turned off |
+
+V-08 to V-12 come from the "12 words" reel. Not used from it: path tracing (far too slow on the target PC) and a photo
+sky (ours changes with the time of day). The other words are covered by V-01 to V-06.
 
 ## 3. Performance
 
