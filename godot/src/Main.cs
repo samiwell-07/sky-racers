@@ -153,7 +153,7 @@ public partial class Main : Node3D
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
         post.SharpDistance = view.View == View.Chase ? 42 : 4;
-        post.MotionBlur = settings.MotionBlur;
+        post.MotionBlur = (float)settings.BlurStrength;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
         TakePicture(dt);

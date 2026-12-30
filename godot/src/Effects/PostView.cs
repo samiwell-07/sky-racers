@@ -15,7 +15,7 @@ public sealed partial class PostView : Node3D
     private readonly ColorRect cloudRect;
     private readonly MeshInstance3D quad;
     private Vector2 drift;
-    private Projection lastView;
+    private Vector3 lastEye;
     private bool cut = true;
 
     public PostView(AirView air, Camera3D camera)
@@ -40,7 +40,8 @@ public sealed partial class PostView : Node3D
     }
 
     public float Cover { get; set; } = 0.45f;
-    public bool MotionBlur { get; set; } = true;
+    /// <summary>0 = off, 1 = normal, 2 = strong.</summary>
+    public float MotionBlur { get; set; } = 1;
     /// <summary>Everything nearer than this stays sharp.</summary>
     public float SharpDistance { get; set; } = 40;
     public float Blackout { get; set; }
@@ -70,14 +71,17 @@ public sealed partial class PostView : Node3D
         clouds.SetShaderParameter("steps", CloudDetail.Steps);
         air.SetClouds(Cover, drift);
 
-        Projection view = camera.GetCameraProjection() * new Projection(camera.GetCameraTransform().AffineInverse());
-        post.SetShaderParameter("last_view", cut ? view : lastView);
-        // The same blur at any frame rate: as long as a shutter open for 1/110 s.
-        post.SetShaderParameter("blur", MotionBlur && dt > 0 ? (float)Math.Min(0.8, 1 / 110.0 / dt) : 0f);
+        // Only moving forward blurs: the last position is seen with today's direction, so turning keeps
+        // mountains and the horizon sharp. The same at any frame rate: a shutter open for 1/550 s.
+        Transform3D now = camera.GetCameraTransform();
+        var before = new Transform3D(now.Basis, cut ? now.Origin : lastEye);
+        post.SetShaderParameter("last_view", camera.GetCameraProjection() * new Projection(before.AffineInverse()));
+        post.SetShaderParameter("blur", dt > 0 ? (float)Math.Min(0.8, MotionBlur / 550.0 / dt) : 0f);
+        post.SetShaderParameter("longest", 4f + 5f * MotionBlur);
         post.SetShaderParameter("sharp_distance", SharpDistance);
         post.SetShaderParameter("blackout", Blackout);
         post.SetShaderParameter("redout", Redout);
-        lastView = view;
+        lastEye = now.Origin;
         cut = false;
     }
 

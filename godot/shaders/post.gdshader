@@ -10,7 +10,9 @@ uniform sampler2D depth_map : hint_depth_texture, filter_nearest, repeat_disable
 uniform sampler2D cloud_view : filter_linear, repeat_disable;
 uniform mat4 last_view;
 // How much of the time between two frames the shutter is open.
-uniform float blur = 0.55;
+uniform float blur = 0.2;
+// Longest smear, in pixels of a 1080p screen.
+uniform float longest = 16.0;
 // Anything nearer than this (your own jet, the cockpit) stays sharp.
 uniform float sharp_distance = 40.0;
 uniform float vignette = 0.32;
@@ -41,7 +43,7 @@ void fragment() {
 		vec4 before = last_view * vec4(world, 1.0);
 		vec2 path = (uv - (before.xy / before.w * 0.5 + 0.5)) * blur * moving;
 		float len = length(path * VIEWPORT_SIZE);
-		path *= min(1.0, 46.0 / max(len, 0.001));
+		path *= min(1.0, longest * VIEWPORT_SIZE.y / 1080.0 / max(len, 0.001));
 		if (len > 1.2) {
 			float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 			float total = 1.0;

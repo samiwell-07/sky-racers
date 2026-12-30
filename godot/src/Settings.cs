@@ -18,7 +18,8 @@ public sealed class Settings
     public Dictionary<string, JetLook> Looks { get; set; } = new();
 
     public Quality Quality { get; set; } = Quality.Medium;
-    public bool MotionBlur { get; set; } = true;
+    /// <summary>0 = off, 1 = normal, 2 = strong.</summary>
+    public double BlurStrength { get; set; } = 1;
     public bool Fullscreen { get; set; } = true;
     public double HudScale { get; set; } = 1;
     public bool ShowRadar { get; set; } = true;
