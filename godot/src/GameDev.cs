@@ -13,7 +13,7 @@ namespace SkyRacers;
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
-///   --river height, --city height, --at x,y,z, --yaw degrees, --speed   set the place
+///   --river height, --city height [--out radii], --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
@@ -79,8 +79,8 @@ public sealed partial class Game
             at = (v.X, v.Y + Number("river", 60), v.Z, v.Yaw * MathUtil.Deg2Rad, false);
         }
         if (Numbers("at") is { } p) (at.X, at.Y, at.Z) = (p[0], p[1], p[2]);
-        if (options.ContainsKey("city") && world.World.CitiesNear(at.X, at.Z, 30000).OrderBy(c => MathUtil.Hypot(c.X - at.X, c.Z - at.Z)).FirstOrDefault() is { } city)
-            at = (city.X, city.GroundY + Number("city", 60), city.Z + city.Radius * 0.8, 0, false);
+        if (options.ContainsKey("city") && world.World.CitiesNear(at.X, at.Z, 30000).OrderBy(c => MathUtil.Hypot(c.X - at.X, c.Z - at.Z) - c.Radius * 3).FirstOrDefault() is { } city)
+            at = (city.X, city.GroundY + Number("city", 60), city.Z + city.Radius * Number("out", 1), 0, false);
         if (options.ContainsKey("runway"))
         {
             RunwayRect r = world.World.Airfield;
@@ -111,6 +111,7 @@ public sealed partial class Game
             if (part == "clouds") post.Cover = 0;
             else if (part == "post") post.Enabled = false;
             else if (part == "trees") world.Trees.Visible = false;
+            else if (part == "skyline") world.Trees.Skyline.Visible = false;
             else if (part == "shadows") world.Trees.ShadowsVisible = false;
             else if (part == "ground") world.Terrain.Visible = false;
             else if (part == "runway") world.RunwayVisible = false;
@@ -160,6 +161,7 @@ public sealed partial class Game
             profiler.Add("glow", on => world.Air.Environment.GlowEnabled = on);
             profiler.Add("ground and water", on => world.Terrain.Visible = on);
             profiler.Add("trees and buildings", on => world.Trees.Visible = on);
+            profiler.Add("skyline", on => world.Trees.Skyline.Visible = on);
             profiler.Add("jet", on => jetView.Visible = on);
             profiler.Add("instruments on screen", on => hud.Visible = on);
             profiler.Add("anything but the sky", on =>

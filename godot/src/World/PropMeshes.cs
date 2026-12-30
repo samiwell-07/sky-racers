@@ -49,12 +49,12 @@ public static class PropMeshes
     {
         var w = new MeshWriter();
         if (detail < 2) Cone(w, 0, 0.5f, 0.032f, 0.02f, detail == 0 ? 5 : 3, new Color(0.13f, 0.105f, 0.08f));
-        int balls = detail == 0 ? 11 : detail == 1 ? 3 : 1;
+        int balls = detail == 0 ? 12 : detail == 1 ? 3 : 1;
         for (int b = 0; b < balls; b++)
         {
             float a = b * 2.4f, off = balls == 1 ? 0 : detail == 0 ? 0.10f + 0.11f * Frac(b * 0.618f) : 0.13f;
             var center = new Vector3(Mathf.Cos(a) * off, 0.62f + (balls > 1 ? Mathf.Sin(b * 1.9f) * (detail == 0 ? 0.19f : 0.12f) : 0), Mathf.Sin(a) * off);
-            Ball(w, center, balls == 1 ? 0.33f : detail == 0 ? 0.165f + 0.05f * Frac(b * 0.377f) : 0.225f, detail == 0 ? 1 : 0, 0.22f, (p, n) =>
+            Ball(w, center, balls == 1 ? 0.33f : detail == 0 ? 0.165f + 0.05f * Frac(b * 0.377f) : 0.225f, 0, 0.22f, (p, n) =>
             {
                 float shade = Mathf.Clamp(0.45f + (p.Y - 0.45f) * 1.3f, 0.25f, 1) * (0.75f + 0.5f * Frac(Mathf.Sin(p.X * 91 + p.Z * 53) * 91.7f));
                 return new Color(0.105f, 0.15f, 0.04f) * shade;
@@ -122,10 +122,32 @@ public static class PropMeshes
     }
 
     /// <summary>A 1 x 1 x 1 building with its base at the origin; UV2-free: the shader works from the position.</summary>
-    public static ArrayMesh Walls()
+    /// <param name="top">Width of the top as a share of the base.</param>
+    public static ArrayMesh Walls(float top = 1)
     {
         var w = new MeshWriter();
-        w.Box(stackalloc Vector3[] { new(-0.5f, 0, -0.5f), new(0.5f, 0, -0.5f), new(0.5f, 0, 0.5f), new(-0.5f, 0, 0.5f), new(-0.5f, 1, -0.5f), new(0.5f, 1, -0.5f), new(0.5f, 1, 0.5f), new(-0.5f, 1, 0.5f) }, Colors.White);
+        float t = top / 2;
+        w.Box(stackalloc Vector3[] { new(-0.5f, 0, -0.5f), new(0.5f, 0, -0.5f), new(0.5f, 0, 0.5f), new(-0.5f, 0, 0.5f), new(-t, 1, -t), new(t, 1, -t), new(t, 1, t), new(-t, 1, t) }, Colors.White);
+        return w.Build();
+    }
+
+    /// <summary>A round tower 1 m wide and high.</summary>
+    public static ArrayMesh RoundTower()
+    {
+        const int sides = 20;
+        var w = new MeshWriter();
+        for (int i = 0; i < sides; i++)
+        {
+            float a = i * Mathf.Tau / sides, b = (i + 1) * Mathf.Tau / sides;
+            Vector3 n = new(Mathf.Cos(a), 0, Mathf.Sin(a)), m = new(Mathf.Cos(b), 0, Mathf.Sin(b)), p = n / 2, q = m / 2;
+            w.Add(p, n, Colors.White);
+            w.Add(q + Vector3.Up, m, Colors.White);
+            w.Add(q, m, Colors.White);
+            w.Add(p, n, Colors.White);
+            w.Add(p + Vector3.Up, n, Colors.White);
+            w.Add(q + Vector3.Up, m, Colors.White);
+            w.Triangle(p + Vector3.Up, q + Vector3.Up, Vector3.Up, Colors.White, Vector3.Zero);
+        }
         return w.Build();
     }
 

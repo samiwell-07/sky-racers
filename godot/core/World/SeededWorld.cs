@@ -26,6 +26,13 @@ public sealed class SeededWorld : IWorld
         private readonly SeededWorld world;
         public Sampler(SeededWorld world) => this.world = world;
         public uint Seed => world.Spec.Seed;
+        public bool Grand => world.Grand;
+
+        public RiverPoint RiverAt(double x, double z)
+        {
+            ref readonly Sample p = ref world.At(x, z);
+            return p.RiverHalf > 0 ? new RiverPoint(p.RiverDist, p.RiverHalf, p.Level) : new RiverPoint(double.PositiveInfinity, 0, p.Level);
+        }
         public double BaseHeightAt(double x, double z) => world.At(x, z).Base;
 
         public double WaterLevelAt(double x, double z)
@@ -44,7 +51,7 @@ public sealed class SeededWorld : IWorld
     private Sample last = new() { X = double.NaN, Z = double.NaN };
 
     /// <param name="seed">Same seed, same world.</param>
-    /// <param name="eroded">Carve gullies into the mountains; off gives the web version's exact terrain.</param>
+    /// <param name="eroded">The Godot version's look: gullies in the mountains, huge cities, tall forests. Off gives exactly the web version's world.</param>
     public SeededWorld(uint seed, bool eroded = false)
     {
         if (eroded) erosion = new ErosionNoise(Rng.SubSeed(seed, 12));
@@ -79,6 +86,7 @@ public sealed class SeededWorld : IWorld
 
     public WorldSpec Spec { get; }
     public TerrainConfig Config { get; }
+    public bool Grand => erosion is not null;
     public Settlements Settlements { get; }
     public RunwayRect Airfield => Settlements.Airfield;
     public SpawnPoint AirSpawn => Settlements.AirSpawn;

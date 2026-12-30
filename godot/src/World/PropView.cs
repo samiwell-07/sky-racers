@@ -4,50 +4,47 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using SkyRacers.Core;
-using Tree = SkyRacers.Core.Tree;
 
 namespace SkyRacers;
 
 /// <summary>
-/// Draws trees, rocks, buildings, bridges, arches and power lines around the camera. Each cell of
-/// the prop grid is one object per kind, so whole cells outside the view cost nothing; far cells
-/// use simpler shapes.
+/// Draws trees, rocks, buildings, bridges, arches and power lines around the camera, cell by cell.
+/// Near cells show every tree, in four parts with their own level of detail; from farther away a
+/// forest is its closed roof, with only edges and giants drawn as trees.
 /// </summary>
 public sealed partial class PropView : Node3D
 {
-    private const double UploadBudgetMs = 1.5;
-    private enum Kind { Conifer, Broadleaf, Rock, Walls, Roof, Tower }
-    private static readonly double[] DetailLimits = { 240, 900 };
-
-    private sealed class CellData
-    {
-        public PropCell Cell = null!;
-        public float[]?[] Buffers = new float[6][];
-        public float[]? Shadows;
-    }
+    private const double UploadBudgetMs = 1.5, NearTrees = 850;
+    private const float ShadowReach = 1100;
+    private static readonly double[] DetailLimits = { 105, 380 };
 
     private sealed class CellView
     {
-        public Node3D Node = null!;
-        public readonly List<(MultiMesh Mesh, Kind Kind)> Parts = new();
-        public int Detail = -1;
+        public CellData Data = null!;
+        public Node3D Node = null!, Far = null!;
+        public Node3D? Near;
+        public readonly List<(MultiMesh Mesh, int Kind, int Quarter)> Parts = new();
+        public readonly int[] Detail = { -1, -1, -1, -1 };
+        public MultiMesh? Rocks;
     }
 
     private readonly WorldBuilder builder;
     private readonly PropField field;
     private readonly IWorld world;
-    private readonly ArrayMesh[][] meshes = new ArrayMesh[6][];
-    private readonly Material[] materials;
-    private readonly Material structureMaterial;
-    private const float ShadowReach = 1100;
+    /// <summary>Trees and rocks in three levels of detail.</summary>
+    private readonly ArrayMesh[] conifers, broadleaves, rocks;
+    private readonly ArrayMesh[] fixedMeshes;
+    private readonly Material[] fixedMaterials;
+    private readonly Material structureMaterial, canopyMaterial;
     private readonly ShaderMaterial shadowMaterial;
     private readonly ArrayMesh shadowMesh;
+    private readonly List<ShaderMaterial> moving = new(), fading = new();
     private readonly List<MultiMeshInstance3D> shadowNodes = new();
     private readonly Dictionary<(int, int), CellView?> cells = new();
     private readonly ConcurrentQueue<CellData> finished = new();
     private readonly Dictionary<object, Node3D> structures = new();
     private readonly List<Vec3> pilots = new();
-    private double centerX = double.NaN, centerZ;
+    private double centerX = double.NaN, centerZ, viewDistance = 4400;
 
     public PropView(WorldBuilder builder, IWorld world, PropField field, AirView air, Texture photos)
     {
@@ -55,44 +52,61 @@ public sealed partial class PropView : Node3D
         this.world = world;
         this.field = field;
         Name = "Props";
-        for (int k = 0; k < 6; k++)
-        {
-            Func<int, ArrayMesh> make = (Kind)k switch
-            {
-                Kind.Conifer => PropMeshes.Conifer,
-                Kind.Broadleaf => PropMeshes.Broadleaf,
-                Kind.Rock => PropMeshes.Rock,
-                Kind.Roof => _ => PropMeshes.Roof(),
-                _ => _ => PropMeshes.Walls(),
-            };
-            meshes[k] = k <= (int)Kind.Rock ? new[] { make(0), make(1), make(2) } : new[] { make(0) };
-        }
+        conifers = Enumerable.Range(0, 3).Select(PropMeshes.Conifer).ToArray();
+        broadleaves = Enumerable.Range(0, 3).Select(PropMeshes.Broadleaf).ToArray();
+        rocks = Enumerable.Range(0, 3).Select(PropMeshes.Rock).ToArray();
+        ArrayMesh box = PropMeshes.Walls();
+        fixedMeshes = new[] { rocks[0], box, PropMeshes.Roof(), box };
         ShaderMaterial Material(string name)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/{name}.gdshader") };
             m.SetShaderParameter("noise_map", Noise.Texture);
             return air.Register(m);
         }
-        ShaderMaterial leaves = Material("leaves"), rock = Material("solid"), roof = Material("solid"), house = Material("building"), tower = Material("building"), concrete = Material("solid");
+        ShaderMaterial Tower(int form)
+        {
+            ShaderMaterial m = Material("building");
+            m.SetShaderParameter("form", form);
+            moving.Add(m);
+            return m;
+        }
+        ShaderMaterial rock = Material("solid"), roof = Material("solid"), house = Material("building"), concrete = Material("solid"), canopy = Material("canopy");
+        Leaves = Material("leaves");
+        moving.Add(Leaves);
+        fading.Add(Leaves);
+        fading.Add(canopy);
+        canopy.SetShaderParameter("crown_map", Noise.Crowns);
         rock.SetShaderParameter("ground_color", photos);
         rock.SetShaderParameter("photo_layer", 2);
         concrete.SetShaderParameter("ground_color", photos);
         concrete.SetShaderParameter("photo_layer", 6);
         concrete.SetShaderParameter("photo_strength", 0.6f);
         roof.SetShaderParameter("photo_strength", 0f);
-        tower.SetShaderParameter("tower", true);
-        materials = new Godot.Material[] { leaves, leaves, rock, house, roof, tower };
+        house.SetShaderParameter("house", true);
+        ShaderMaterial tower = Tower(0);
+        fixedMaterials = new Godot.Material[] { rock, house, roof, tower };
         structureMaterial = concrete;
+        canopyMaterial = canopy;
         shadowMaterial = Material("shadow");
         shadowMaterial.RenderPriority = -90;
         shadowMaterial.SetShaderParameter("reach", ShadowReach);
         var q = new MeshWriter();
         foreach (var (u, v) in new[] { (0f, -1f), (1f, -1f), (1f, 1f), (0f, -1f), (1f, 1f), (0f, 1f) }) q.Add(new Vector3(u, 0, v), Vector3.Up, Colors.White);
         shadowMesh = q.Build();
-        Leaves = leaves;
+        AddChild(Skyline = new SkylineView(builder, world, new Godot.Material[] { tower, Tower(1), Tower(2) }, new[] { box, PropMeshes.RoundTower(), PropMeshes.Walls((float)Building.TaperTop) }));
+        ViewDistance = viewDistance;
     }
 
-    public ShaderMaterial Leaves { get; }
+    /// <summary>Another material that needs to know where the last trees are, or what time it is.</summary>
+    public void Tell(ShaderMaterial m)
+    {
+        moving.Add(m);
+        fading.Add(m);
+        m.SetShaderParameter("view_distance", (float)viewDistance);
+    }
+
+    private ShaderMaterial Leaves { get; }
+    public SkylineView Skyline { get; }
 
     /// <summary>For measuring what the soft shadows cost.</summary>
     public bool ShadowsVisible
@@ -103,9 +117,19 @@ public sealed partial class PropView : Node3D
         }
     }
 
-    /// <summary>How far trees and buildings are drawn.</summary>
-    public double ViewDistance { get; set; } = 4400;
-    public bool Complete => finished.IsEmpty;
+    /// <summary>How far trees and houses are drawn.</summary>
+    public double ViewDistance
+    {
+        get => viewDistance;
+        set
+        {
+            viewDistance = value;
+            centerX = double.NaN;
+            foreach (ShaderMaterial m in fading) m.SetShaderParameter("view_distance", (float)value);
+        }
+    }
+
+    public bool Complete => finished.IsEmpty && Skyline.Complete;
 
     /// <summary>Other pilots: the obstacles near them are kept in memory.</summary>
     public void SetPilots(IEnumerable<Vec3> positions)
@@ -114,11 +138,13 @@ public sealed partial class PropView : Node3D
         pilots.AddRange(positions);
     }
 
-    public void Refresh(Vector3 eye)
+    public void Refresh(Vector3 eye, double time)
     {
+        foreach (ShaderMaterial m in moving) m.SetShaderParameter("now", (float)time);
+        Skyline.Refresh(eye);
         ulong start = Time.GetTicksUsec();
         while (Time.GetTicksUsec() - start < UploadBudgetMs * 1000 && finished.TryDequeue(out CellData? data)) Upload(data);
-        if (Math.Abs(eye.X - centerX) < 60 && Math.Abs(eye.Z - centerZ) < 60) return;
+        if (Math.Abs(eye.X - centerX) < 25 && Math.Abs(eye.Z - centerZ) < 25) return;
         centerX = eye.X;
         centerZ = eye.Z;
         int reach = (int)Math.Ceiling(ViewDistance / PropCell.Size), ci = (int)Math.Floor(eye.X / PropCell.Size), cj = (int)Math.Floor(eye.Z / PropCell.Size);
@@ -130,7 +156,7 @@ public sealed partial class PropView : Node3D
                 if (d > ViewDistance || cells.ContainsKey((i, j))) continue;
                 cells[(i, j)] = null;
                 (int x, int z) = (i, j);
-                builder.Add(d + 150, (w, placement) => finished.Enqueue(Pack(placement.Generate(x, z), w)));
+                builder.Add(d + 150, (w, placement) => finished.Enqueue(CellData.Pack(placement.Generate(x, z), w)));
             }
         }
         foreach (var (key, view) in cells.ToList())
@@ -147,47 +173,18 @@ public sealed partial class PropView : Node3D
         RefreshStructures(eye);
     }
 
-    private double Distance(int i, int j) => MathUtil.Hypot(
-        Math.Max(Math.Max(i * PropCell.Size - centerX, 0), centerX - (i + 1) * PropCell.Size), Math.Max(Math.Max(j * PropCell.Size - centerZ, 0), centerZ - (j + 1) * PropCell.Size));
+    private double Distance(double i, double j, double size = PropCell.Size) => MathUtil.Hypot(
+        Math.Max(Math.Max(i * size - centerX, 0), centerX - (i + 1) * size), Math.Max(Math.Max(j * size - centerZ, 0), centerZ - (j + 1) * size));
 
-    /// <summary>16 floats per instance, as Godot's MultiMesh wants them: a 3x4 matrix by rows, then the color.</summary>
-    private static void Put(List<float> b, double x, double y, double z, double turn, double sx, double sy, double sz, Color c)
+    private static MultiMesh Many(Node3D parent, float[] buffer, ArrayMesh mesh, Material material, Aabb box)
     {
-        double cos = Math.Cos(turn), sin = Math.Sin(turn);
-        b.AddRange(new[] { (float)(cos * sx), 0, (float)(sin * sz), (float)x, 0, (float)sy, 0, (float)y, (float)(-sin * sx), 0, (float)(cos * sz), (float)z, c.R, c.G, c.B, 1 });
+        var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = buffer.Length / 16 };
+        mm.Buffer = buffer;
+        parent.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = material, CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        return mm;
     }
 
-    /// <summary>What shadow.gdshader needs to know about one object, in place of a matrix.</summary>
-    private static void PutShadow(List<float> b, IWorld world, double x, double y, double z, double ox, double oz, double radius, double height, int kind, double depth = 0, double turn = 0)
-    {
-        const double e = 3;
-        double here = world.HeightAt(x, z);
-        var n = new Vector3((float)(here - world.HeightAt(x + e, z)), (float)e, (float)(here - world.HeightAt(x, z + e))).Normalized();
-        b.AddRange(new[] { (float)radius, n.X, (float)depth, (float)(x - ox), (float)height, n.Y, (float)Math.Cos(turn), (float)Math.Max(here, y), kind, n.Z, (float)-Math.Sin(turn), (float)(z - oz), 1, 1, 1, 1 });
-    }
-
-    private static CellData Pack(PropCell cell, IWorld world)
-    {
-        var shadows = new List<float>();
-        double ox = cell.CellX * PropCell.Size, oz = cell.CellZ * PropCell.Size;
-        var lists = new List<float>[6];
-        for (int k = 0; k < 6; k++) lists[k] = new List<float>();
-        foreach (Tree t in cell.Trees)
-        {
-            double w = t.Height * t.WidthScale;
-            PutShadow(shadows, world, t.X, t.Y, t.Z, ox, oz, w * (t.Conifer ? 0.27 : 0.36), t.Height, t.Conifer ? 0 : 1);
-            Put(lists[t.Conifer ? 0 : 1], t.X - ox, t.Y, t.Z - oz, t.Rotation, w, t.Height, w, new Color(t.R, t.G, t.B));
-        }
-        foreach (Rock r in cell.Rocks) PutShadow(shadows, world, r.X, r.Y, r.Z, ox, oz, r.Radius, r.Radius * r.Squash, 2);
-        foreach (Rock r in cell.Rocks) Put(lists[2], r.X - ox, r.Y, r.Z - oz, r.Rotation, r.Radius, r.Radius * r.Squash, r.Radius, Colors.White * (float)r.Shade);
-        foreach (Building b in cell.Buildings)
-        {
-            PutShadow(shadows, world, b.X, b.Y, b.Z, ox, oz, b.Width / 2, b.WallHeight + b.RoofHeight * 0.6, 3, b.Depth / 2, b.Heading);
-            Put(lists[b.RoofHeight == 0 ? 5 : 3], b.X - ox, b.Y, b.Z - oz, b.Heading, b.Width, b.WallHeight, b.Depth, MeshWriter.Hex(b.WallColor));
-            if (b.RoofHeight > 0) Put(lists[4], b.X - ox, b.Y + b.WallHeight, b.Z - oz, b.Heading, b.Width, b.RoofHeight, b.Depth, MeshWriter.Hex(b.RoofColor));
-        }
-        return new CellData { Cell = cell, Buffers = lists.Select(l => l.Count > 0 ? l.ToArray() : null).ToArray(), Shadows = shadows.Count > 0 ? shadows.ToArray() : null };
-    }
+    private ArrayMesh[] Trees(int kind) => kind == 0 ? conifers : broadleaves;
 
     private void Upload(CellData data)
     {
@@ -195,23 +192,26 @@ public sealed partial class PropView : Node3D
         field.Add(cell);
         var key = (cell.CellX, cell.CellZ);
         if (!cells.TryGetValue(key, out CellView? old) || old is not null) return;
-        var view = new CellView { Node = new Node3D { Position = new Vector3((float)(cell.CellX * PropCell.Size), 0, (float)(cell.CellZ * PropCell.Size)) } };
-        double low = cell.Trees.Select(t => t.Y).Concat(cell.Rocks.Select(r => r.Y - r.Radius)).Concat(cell.Buildings.Select(b => b.Y)).DefaultIfEmpty(0).Min();
-        float size = (float)PropCell.Size;
-        var box = new Aabb(new Vector3(-26, (float)low, -26), new Vector3(size + 52, (float)Math.Max(1, cell.MaxTop - low), size + 52));
-        for (int k = 0; k < 6; k++)
+        var view = new CellView { Data = data, Node = new Node3D { Position = new Vector3((float)(cell.CellX * PropCell.Size), 0, (float)(cell.CellZ * PropCell.Size)) }, Far = new Node3D() };
+        view.Node.AddChild(view.Far);
+        for (int k = 0; k < CellData.FixedKinds; k++)
         {
-            if (data.Buffers[k] is not { } buffer) continue;
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = meshes[k][0], InstanceCount = buffer.Length / 16 };
-            mm.Buffer = buffer;
-            view.Node.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = materials[k], CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            view.Parts.Add((mm, (Kind)k));
+            if (data.Fixed[k] is not { } buffer) continue;
+            MultiMesh mm = Many(view.Node, buffer, fixedMeshes[k], fixedMaterials[k], data.Box);
+            if (k == 0) view.Rocks = mm;
+        }
+        for (int k = 0; k < CellData.TreeKinds; k++) if (data.Far[k] is { } trees) Many(view.Far, trees, Trees(k)[2], Leaves, data.Box);
+        if (data.Canopy is not null)
+        {
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, data.Canopy);
+            view.Node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = canopyMaterial, CustomAabb = data.Box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
         if (data.Shadows is { } shade)
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = shadowMesh, InstanceCount = shade.Length / 16 };
             mm.Buffer = shade;
-            var node = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = shadowMaterial, CustomAabb = box.Grow(20), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = ShadowReach + size };
+            var node = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = shadowMaterial, CustomAabb = data.Box.Grow(20), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = ShadowReach + (float)PropCell.Size };
             view.Node.AddChild(node);
             shadowNodes.RemoveAll(s => !IsInstanceValid(s));
             shadowNodes.Add(node);
@@ -223,13 +223,43 @@ public sealed partial class PropView : Node3D
 
     private void SetDetail(CellView view, double distance)
     {
-        int detail = distance < DetailLimits[0] ? 0 : distance < DetailLimits[1] ? 1 : 2;
-        if (detail == view.Detail) return;
-        view.Detail = detail;
-        foreach (var (mesh, kind) in view.Parts)
+        PropCell cell = view.Data.Cell;
+        if (view.Rocks is not null)
         {
-            ArrayMesh[] levels = meshes[(int)kind];
-            if (levels.Length > 1) mesh.Mesh = levels[detail];
+            ArrayMesh wanted = rocks[distance < 240 ? 0 : distance < 900 ? 1 : 2];
+            if (view.Rocks.Mesh != wanted) view.Rocks.Mesh = wanted;
+        }
+        // A little slack, so that a cell on the border does not switch back and forth.
+        if (view.Near is null ? distance >= NearTrees : distance > NearTrees + 120)
+        {
+            if (view.Near is null) return;
+            view.Near.QueueFree();
+            view.Near = null;
+            view.Parts.Clear();
+            view.Far.Visible = true;
+            return;
+        }
+        if (view.Near is null)
+        {
+            view.Near = new Node3D();
+            view.Node.AddChild(view.Near);
+            float half = (float)PropCell.Size / 2;
+            for (int q = 0; q < 4; q++)
+            {
+                view.Detail[q] = -1;
+                Aabb whole = view.Data.Box;
+                var box = new Aabb(new Vector3((q & 1) * half - 15, whole.Position.Y, (q >> 1) * half - 15), new Vector3(half + 30, whole.Size.Y, half + 30));
+                for (int k = 0; k < CellData.TreeKinds; k++) if (view.Data.Near[q, k] is { } trees) view.Parts.Add((Many(view.Near, trees, Trees(k)[2], Leaves, box), k, q));
+            }
+            view.Far.Visible = false;
+        }
+        for (int q = 0; q < 4; q++)
+        {
+            double d = Distance(cell.CellX * 2 + (q & 1), cell.CellZ * 2 + (q >> 1), PropCell.Size / 2);
+            int detail = d < DetailLimits[0] ? 0 : d < DetailLimits[1] ? 1 : 2;
+            if (detail == view.Detail[q]) continue;
+            view.Detail[q] = detail;
+            foreach (var (mesh, kind, quarter) in view.Parts) if (quarter == q) mesh.Mesh = Trees(kind)[detail];
         }
     }
 

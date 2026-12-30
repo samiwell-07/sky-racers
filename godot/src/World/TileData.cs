@@ -31,7 +31,7 @@ public sealed class TileData
 
     private static readonly int[] GroundIndex = MakeGroundIndex();
 
-    public static TileData Build(IWorld world, TileKey key)
+    public static TileData Build(IWorld world, PropPlacement placement, TileKey key)
     {
         double size = key.Size, cell = size / Cells, x0 = key.X * size, z0 = key.Z * size;
         const int n = Cells + 1, m = n + Pad * 2;
@@ -60,12 +60,28 @@ public sealed class TileData
         if (world is SeededWorld restore) restore.SmallestDetail = 0;
 
         var data = new TileData { Key = key };
-        if (!deep) data.BuildGround(h, surface, level, m, cell, key.Level, sea);
+        var woods = new double[m * m];
+        if (!deep && world.Grand)
+        {
+            IReadOnlyList<CitySite> cities = world.CitiesNear(x0 + size / 2, z0 + size / 2, size * 0.75);
+            for (int j = Pad; j < Pad + n; j++)
+            {
+                for (int i = Pad; i < Pad + n; i++)
+                {
+                    int k = j * m + i;
+                    if (level[k] > h[k] - 0.5) continue;
+                    double slope = Hypot(h[k + 1] - h[k - 1], h[k + m] - h[k - m]) / (2 * cell);
+                    woods[k] = placement.ForestAt(x0 + (i - Pad) * cell, z0 + (j - Pad) * cell, h[k], slope, surface[k].Paved, cities);
+                }
+            }
+        }
+        if (!deep) data.BuildGround(h, surface, woods, level, m, cell, key.Level, sea);
         if (wet) data.BuildWater(h, level, m, cell, sea);
         return data;
     }
 
-    private void BuildGround(double[] h, SurfaceSample[] surface, double[] level, int m, double cell, int lod, double sea)
+    /// <summary>Color: paved; sand above one half, forest below; how open to the sky; height above the water / 40.</summary>
+    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea)
     {
         const int n = Cells + 1;
         int count = n * n + Cells * 4;
@@ -88,7 +104,7 @@ public sealed class TileData
                 double far = (h[k - 3] + h[k + 3] + h[k - 3 * m] + h[k + 3 * m]) / 4 - y;
                 double open = 0.5 - near / cell * 1.1 - far / (cell * 3) * 1.3;
                 double water = level[k] > double.NegativeInfinity ? level[k] : sea;
-                color[v] = new Color((float)surface[k].Paved, (float)surface[k].Sand, (float)Clamp(open, 0, 1), (float)Clamp((y - water) / 40, 0, 1));
+                color[v] = new Color((float)surface[k].Paved, (float)Clamp(0.5 + surface[k].Sand * 0.5 - woods[k] * 0.5, 0, 1), (float)Clamp(open, 0, 1), (float)Clamp((y - water) / 40, 0, 1));
             }
         }
         // A skirt hides the cracks between tiles of different detail.

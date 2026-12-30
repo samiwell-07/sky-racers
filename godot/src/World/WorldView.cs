@@ -9,7 +9,8 @@ namespace SkyRacers;
 public sealed partial class WorldView : Node3D
 {
     private readonly WorldBuilder builder;
-    private readonly ShaderMaterial water, leaves;
+    private readonly ShaderMaterial water, ground;
+    private Vector3 streetsAt = Vector3.Inf;
     private double time;
 
     public WorldView(WorldSpec spec)
@@ -23,16 +24,17 @@ public sealed partial class WorldView : Node3D
         Air = new AirView(builder);
         AddChild(Air);
         Texture photos = GD.Load<Texture>("res://assets/textures/ground_color.webp");
-        var ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
+        ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
         ground.SetShaderParameter("ground_color", photos);
         ground.SetShaderParameter("ground_detail", GD.Load<Texture>("res://assets/textures/ground_detail.webp"));
         ground.SetShaderParameter("noise_map", Noise.Texture);
+        ground.SetShaderParameter("crown_map", Noise.Crowns);
         water = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
         water.SetShaderParameter("wave_map", Noise.Waves);
         Terrain = new TerrainView(builder, Air.Register(ground), Air.Register(water));
         AddChild(Terrain);
         Trees = new PropView(builder, World, Props, Air, photos);
-        leaves = Trees.Leaves;
+        Trees.Tell(ground);
         AddChild(Trees);
         AddChild(runway = Runway());
     }
@@ -55,10 +57,26 @@ public sealed partial class WorldView : Node3D
         time = (time + dt) % 3600;
         water.SetShaderParameter("now", (float)time);
         water.SetShaderParameter("wave_strength", (float)(0.45 + Math.Min(1, wind / 16) * 0.85));
-        leaves.SetShaderParameter("now", (float)time);
         Terrain.Refresh(eye);
-        Trees.Refresh(eye);
+        Trees.Refresh(eye, time);
+        if (eye.DistanceTo(streetsAt) > 300) Streets(eye);
         Air.Follow(eye);
+    }
+
+    /// <summary>Tells the ground where the four nearest cities are; it draws their streets itself.</summary>
+    private void Streets(Vector3 eye)
+    {
+        streetsAt = eye;
+        var place = new Vector3[4];
+        var turn = new Vector3[4];
+        int i = 0;
+        foreach (CitySite c in World.CitiesNear(eye.X, eye.Z, 12000).OrderBy(c => MathUtil.Hypot(c.X - eye.X, c.Z - eye.Z) - c.Radius).Take(4))
+        {
+            place[i] = new Vector3((float)c.X, (float)c.Z, (float)c.Radius);
+            turn[i++] = new Vector3((float)Math.Cos(c.Heading), (float)Math.Sin(c.Heading), (float)c.GroundY);
+        }
+        ground.SetShaderParameter("city_place", place);
+        ground.SetShaderParameter("city_turn", turn);
     }
 
     /// <summary>Painted markings; the asphalt itself is part of the ground.</summary>

@@ -3,12 +3,15 @@ shader_type spatial;
 render_mode unshaded, fog_disabled;
 
 #include "air.gdshaderinc"
+#include "crowns.gdshaderinc"
 
 // Layers: 0 grass, 1 green, 2 rock, 3 cliff, 4 snow, 5 sand, 6 asphalt, 7 forest floor.
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray ground_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform float snow_line = 620.0;
+uniform float view_distance = 4400.0;
+#include "streets.gdshaderinc"
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -74,7 +77,7 @@ void fragment() {
 	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
 	float snow = smoothstep(snow_line - 40.0, snow_line + 130.0, world_pos.y + (patches - 0.5) * 240.0 + hollow * 380.0);
 	snow *= 1.0 - smoothstep(0.34, 0.58, slope - hollow * 0.25);
-	float sand = clamp(info.g, 0.0, 1.0);
+	float sand = clamp(info.g * 2.0 - 1.0, 0.0, 1.0), woods = clamp(1.0 - info.g * 2.0, 0.0, 1.0);
 	float paved = clamp(info.r, 0.0, 1.0);
 
 	vec3 bump = vec3(0.0);
@@ -88,6 +91,11 @@ void fragment() {
 		}
 		if (green > 0.02) {
 			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 1.0, zoom / 46.0, bump, soft * green) * vec4(mix(vec3(1.12, 1.2, 1.05), vec3(1.15, 0.98, 0.85), high), 1.0);
+		}
+		// Needles and old leaves under the trees.
+		if (woods > 0.02 && dist < view_distance) {
+			vec3 ignored = vec3(0.0);
+			col.rgb = mix(col.rgb, flat_layer(world_pos.xz, dx.xz, dy.xz, 7.0, 1.0 / 17.0, ignored, soft).rgb * 0.7, woods);
 		}
 		// The photos are greener than grass seen from a jet.
 		col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 1.0, 0.86), 0.36);
@@ -133,5 +141,16 @@ void fragment() {
 	// Sunlit ground lights up what is around it, also across a valley.
 	vec3 bounce = sun_light * (max(sun_dir.y, 0.0) * 0.09 * lit + 0.022);
 	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5) + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit;
-	ALBEDO = mix(albedo * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
+	vec3 glow = vec3(0.0);
+	vec4 town = city_ground(world_pos, dist, paved, glow);
+	albedo = mix(albedo, town.rgb, town.a);
+	// Streets between towers see little sky.
+	light = mix(light, light * vec3(0.80, 0.81, 0.84), town.a);
+	vec3 seen = albedo * mix(light, light * 0.5, woods * (1.0 - smoothstep(300.0, 900.0, dist))) + glow * town.a;
+	// Beyond the last tree that is drawn, the forest is part of the ground.
+	float roof = smoothstep(0.12, 0.5, woods) * smoothstep(view_distance * 0.84, view_distance * 0.97, dist);
+	if (roof > 0.0) {
+		seen = mix(seen, crown_light(world_pos, normalize(world_normal), clamp(0.42 + 0.5 * smoothstep(80.0, 320.0, world_pos.y), 0.0, 1.0), dist, lit), roof);
+	}
+	ALBEDO = mix(seen, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

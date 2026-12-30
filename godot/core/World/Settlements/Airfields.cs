@@ -54,9 +54,13 @@ public static class Airfields
                 double d = city.Radius + extra + reach;
                 double x = JsRound(city.X + ca * d), z = JsRound(city.Z + sa * d);
                 if (cities.Any(c => DistanceToCity(x, z, c) < 150)) continue;
-                if (Evaluate(terrain, x, z, extra * 0.01) is { } spot && (best is null || spot.Score < best.Value.Score)) best = spot;
+                // Never take off straight into skyscrapers: the city lies to the left or right.
+                if (terrain.Grand && cities.Any(c => c.Z < z && z - c.Z < c.Radius + 7000 && Math.Abs(c.X - x) < c.Radius + 260)) continue;
+                // Better with the skyline in front of the pilot than behind.
+                double behind = terrain.Grand && city.Z > z ? 24 : 0;
+                if (Evaluate(terrain, x, z, extra * 0.01 + behind) is { } spot && (best is null || spot.Score < best.Value.Score)) best = spot;
             }
-            if (best is { Relief: < 30 }) break;
+            if (best is { Relief: < 30 } && (!terrain.Grand || best.Value.Score < 40)) break;
         }
         return best is not { Relief: <= 80 } b ? null : new RunwayRect(b.X, b.Z, HalfWidth, HalfLength, b.Height);
     }

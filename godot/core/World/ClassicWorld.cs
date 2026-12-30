@@ -21,6 +21,7 @@ public sealed class ClassicWorld : IWorld
     }
 
     public WorldSpec Spec => WorldSpec.Classic;
+    public bool Grand { get; init; }
     public TerrainConfig Config { get; }
     public RunwayRect Airfield { get; }
     public SpawnPoint AirSpawn { get; }

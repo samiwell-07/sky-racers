@@ -6,7 +6,19 @@ using static SkyRacers.Core.SettlementMath;
 namespace SkyRacers.Core;
 
 /// <summary>Width runs along the building's local X, Depth along local Z. RoofHeight 0 = flat roof.</summary>
-public sealed record CityBuilding(double X, double Z, double Width, double Depth, double Height, double RoofHeight, double Heading, int WallColor, int RoofColor);
+public sealed record CityBuilding(double X, double Z, double Width, double Depth, double Height, double RoofHeight, double Heading, int WallColor, int RoofColor)
+{
+    public BuildingShape Shape { get; init; }
+    public BuildingStyle Style { get; init; } = BuildingStyle.Windows;
+    /// <summary>Height of this part's bottom above the street.</summary>
+    public double Lift { get; init; }
+    /// <summary>The whole building this is a part of: its middle and half its widest side.</summary>
+    public double RootX { get; init; }
+    public double RootZ { get; init; }
+    public double RootHalf { get; init; }
+    /// <summary>Belongs to the skyline that is drawn far away too.</summary>
+    public bool Tall { get; init; }
+}
 
 /// <summary>Where cities stand, their streets and their buildings (settlements/cities.ts, cityLayout.ts).</summary>
 public static class Cities

@@ -4,6 +4,8 @@ uniform sampler2D air_table : filter_linear, repeat_disable;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 sun_light = vec3(3.0);
 uniform vec3 sky_light = vec3(0.5);
+// How many lamps are lit in windows and streets, 0..1.
+uniform float lamps = 0.0;
 // Share of light lost per meter at sea level, and the height over which the haze thins out.
 uniform float haze_density = 0.00009;
 const float HAZE_HEIGHT = 1500.0;

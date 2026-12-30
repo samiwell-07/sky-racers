@@ -91,6 +91,7 @@ public sealed partial class AirView : Node3D
         m.SetShaderParameter("haze_density", 0.00013f * haze);
         m.SetShaderParameter("cloud_map", Noise.Texture);
         m.SetShaderParameter("cloud_cover", cloudCover);
+        m.SetShaderParameter("lamps", lamps);
         if (hallPower <= 0) return;
         m.SetShaderParameter("indoor", 1f);
         m.SetShaderParameter("hall_axis", hallDoor);
@@ -107,6 +108,8 @@ public sealed partial class AirView : Node3D
         foreach (ShaderMaterial m in materials) Apply(m);
     }
 
+    /// <summary>0..1: how many lamps are lit in windows and streets.</summary>
+    private float lamps;
     private Vector3 hallDoor;
     private float hallPower;
     private float haze = 1, cloudCover;
@@ -134,6 +137,7 @@ public sealed partial class AirView : Node3D
         Vector2 flat = new Vector2((float)Math.Cos(angle), -0.62f).Normalized();
         SunDirection = new Vector3((float)(flat.X * h), (float)Math.Sin(elevation), (float)(flat.Y * h)).Normalized();
         Night = (float)(1 - MathUtil.Smoothstep(-0.16, -0.02, elevation));
+        lamps = (float)(1 - MathUtil.Smoothstep(0.0, 0.17, elevation));
 
         sunLight = new Vector3(air.Sun[0], air.Sun[1], air.Sun[2]);
         skyLight = new Vector3(air.Ambient[0], air.Ambient[1], air.Ambient[2]) * 2.7f;
@@ -207,7 +211,7 @@ public sealed partial class AirView : Node3D
         {
             int from = part * rows;
             // After the nearest ground, before the far tiles.
-            builder.Add(2500 + part, (world, _) =>
+            builder.Add(2500 + part, (world, placement) =>
             {
                 for (int j = from; j < from + rows; j++)
                 {
@@ -215,6 +219,16 @@ public sealed partial class AirView : Node3D
                     {
                         double x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell;
                         heights[j * ShadeCells + i] = (float)Math.Max(world.HeightAt(x, z), world.WaterLevelAt(x, z));
+                    }
+                }
+                // Skyscrapers throw shadows like mountains do.
+                foreach (CitySite c in world.CitiesNear(x0 + ShadeWidth / 2, z0 + ShadeWidth / 2, ShadeWidth * 0.72))
+                {
+                    foreach (CityBuilding b in placement.CityParts(c))
+                    {
+                        int row = (int)((b.Z - z0) / cell), column = (int)((b.X - x0) / cell);
+                        if (!b.Tall || b.Lift > 0 || b.Width < 18 || row < from || row >= from + rows || column < 0 || column >= ShadeCells) continue;
+                        heights[row * ShadeCells + column] = Math.Max(heights[row * ShadeCells + column], (float)(c.GroundY + b.Height * (b.Shape == BuildingShape.Taper ? 0.8 : 1)));
                     }
                 }
                 if (System.Threading.Interlocked.Decrement(ref left) == 0) Callable.From(() => Received(id, heights, x0, z0)).CallDeferred();
@@ -309,10 +323,54 @@ public sealed partial class AirView : Node3D
 /// <summary>Seamless noise and wave textures shared by the shaders, made once at startup.</summary>
 public static class Noise
 {
-    private static ImageTexture? noise, waves;
+    private static ImageTexture? noise, waves, crowns;
 
     /// <summary>Four different cloudy patterns, one per channel, each covering the full 0..1 range.</summary>
     public static ImageTexture Texture => noise ??= MakeNoise(256);
+
+    /// <summary>Treetops from above: RG = slope, B = height, A = a random value per tree. Covers 88 m.</summary>
+    public static ImageTexture Crowns => crowns ??= MakeCrowns(256);
+
+    private static ImageTexture MakeCrowns(int size)
+    {
+        const int cells = 10;
+        var rand = Rng.Mulberry32(8123);
+        var trees = new (float X, float Y, float R, float Top, float Id)[cells * cells];
+        for (int i = 0; i < trees.Length; i++) trees[i] = (i % cells + 0.5f + (float)(rand() - 0.5) * 0.75f, i / cells + 0.5f + (float)(rand() - 0.5) * 0.75f, 0.58f + (float)rand() * 0.34f, 0.62f + (float)rand() * 0.38f, (float)rand());
+        var height = new float[size * size];
+        var id = new float[size * size];
+        Parallel.For(0, size, y =>
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float px = x * cells / (float)size, py = y * cells / (float)size;
+                foreach (var t in trees)
+                {
+                    float dx = Math.Abs(px - t.X), dy = Math.Abs(py - t.Y);
+                    (dx, dy) = (Math.Min(dx, cells - dx), Math.Min(dy, cells - dy));
+                    // Uneven round heaps of leaves.
+                    float a = Mathf.Atan2(dy, dx), r = t.R * (1 + 0.13f * Mathf.Sin(a * 5 + t.Id * 20) + 0.07f * Mathf.Sin(a * 11 + t.Id * 50)), h = t.Top * (1 - (dx * dx + dy * dy) / (r * r));
+                    if (h <= height[y * size + x]) continue;
+                    height[y * size + x] = h;
+                    id[y * size + x] = t.Id;
+                }
+            }
+        });
+        var data = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float At(int dx, int dy) => height[(y + dy + size) % size * size + (x + dx + size) % size];
+                int o = (y * size + x) * 4;
+                data[o] = (byte)Math.Clamp(127.5f - (At(1, 0) - At(-1, 0)) * 420, 0, 255);
+                data[o + 1] = (byte)Math.Clamp(127.5f - (At(0, 1) - At(0, -1)) * 420, 0, 255);
+                data[o + 2] = (byte)(height[y * size + x] * 255);
+                data[o + 3] = (byte)(id[y * size + x] * 255);
+            }
+        }
+        return Finish(size, data);
+    }
 
     /// <summary>Sea waves: RG = slope, B = height, A = fine noise.</summary>
     public static ImageTexture Waves => waves ??= MakeWaves(256);

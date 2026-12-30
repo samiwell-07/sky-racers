@@ -69,10 +69,10 @@ public sealed class WorldBuilder : IDisposable
     }
 }
 
-/// <summary>The worlds as this game builds them: like the web version's, but with eroded mountains.</summary>
+/// <summary>The worlds as this game builds them: like the web version's, but with eroded mountains, huge cities and tall forests.</summary>
 public static class GameWorlds
 {
-    public static IWorld Create(WorldSpec spec) => spec.IsClassic ? new ClassicWorld() : new SeededWorld(spec.Seed, eroded: true);
+    public static IWorld Create(WorldSpec spec) => spec.IsClassic ? new ClassicWorld { Grand = true } : new SeededWorld(spec.Seed, eroded: true);
 }
 
 /// <summary>
@@ -188,7 +188,7 @@ public sealed partial class TerrainView : Node3D
         tile.LastUsed = frame;
         if (tile.Requested) return tile;
         tile.Requested = true;
-        builder.Add(key.Distance(eye.X, eye.Z) + key.Size * 0.1, (world, _) => finished.Enqueue(TileData.Build(world, key)));
+        builder.Add(key.Distance(eye.X, eye.Z) + key.Size * 0.1, (world, placement) => finished.Enqueue(TileData.Build(world, placement, key)));
         return tile;
     }
 

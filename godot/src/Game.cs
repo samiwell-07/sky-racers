@@ -448,9 +448,13 @@ public sealed partial class Game : Node3D
         for (int i = 0; i < 64; i++)
         {
             double a = i / 64.0 * Math.PI * 2;
-            foreach (double r in new[] { 0.94, 1, 1.06 }) top = Math.Max(top, world.Ground.GetSurfaceHeight(s.X + Math.Sin(a) * FlyoverRadius * r, s.Z + Math.Cos(a) * FlyoverRadius * r));
+            foreach (double r in new[] { 0.94, 1, 1.06 }) 
+            {
+                double x = s.X + Math.Sin(a) * FlyoverRadius * r, z = s.Z + Math.Cos(a) * FlyoverRadius * r;
+                top = Math.Max(top, Math.Max(world.Ground.GetSurfaceHeight(x, z), world.Props.ObstacleTop(x, z, 25)));
+            }
         }
-        return top + 95;
+        return top + 60;
     }
 
     /// <summary>The player's jet flies a wide circle while a slow camera moves around it.</summary>

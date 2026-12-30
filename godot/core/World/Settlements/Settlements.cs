@@ -38,10 +38,13 @@ public sealed class Settlements
     private readonly BoundedCache<long, Cell> cellCache = new(96);
     private long lastKey = -1;
     private Cell lastCell = new();
+    /// <summary>The huge city beside the main airfield; only with a grand terrain.</summary>
+    private readonly CitySite? home;
 
     public Settlements(ITerrainSampler terrain)
     {
         this.terrain = terrain;
+        if (terrain.Grand) home = FindHome();
         Airfield = PickAirfield();
         AirSpawn = new SpawnPoint(Airfield.X, Airfield.Z - Airfield.HalfLength - AirSpawnDistance, 0);
     }
@@ -58,7 +61,31 @@ public sealed class Settlements
     public CitySite? CityAt(long i, long j)
     {
         long key = MacroKey(i, j);
-        return cityCache.TryGet(key, out CitySite? city) ? city : cityCache.Add(key, Cities.InCell(terrain, i, j));
+        return cityCache.TryGet(key, out CitySite? city) ? city : cityCache.Add(key, terrain.Grand ? GrandCity(i, j) : Cities.InCell(terrain, i, j));
+    }
+
+    /// <summary>The largest of the four sites around the origin, or the first one a little farther out.</summary>
+    private CitySite? FindHome()
+    {
+        CitySite? best = null;
+        for (int j = -1; j <= 0; j++)
+            for (int i = -1; i <= 0; i++)
+                if (Megacity.Find(terrain, i, j) is { } c && c.Radius > (best?.Radius ?? 0)) best = c;
+        for (int ring = 1; ring <= 3 && best is null; ring++)
+            for (int j = -ring - 1; j <= ring && best is null; j++)
+                for (int i = -ring - 1; i <= ring && best is null; i++)
+                    if (Math.Max(Math.Abs(i + 0.5), Math.Abs(j + 0.5)) == ring + 0.5) best = Megacity.Find(terrain, i, j);
+        return best;
+    }
+
+    /// <summary>Huge cities stand at least two cells apart, with towns in between.</summary>
+    private CitySite? GrandCity(long i, long j)
+    {
+        long key = MacroKey(i, j);
+        if (home?.Id == key) return home;
+        var (hi, hj) = home is null ? (0, 0) : CellOf(home.Id);
+        if (((i - hi) & 1) == 0 && ((j - hj) & 1) == 0 && Hash3(terrain.Seed ^ 0x44c1, (int)i, (int)j) % 100 < 45 && Megacity.Find(terrain, i, j) is { } huge) return huge;
+        return Megacity.Town(terrain, i, j);
     }
 
     /// <summary>The cities this one has roads to.</summary>
@@ -82,7 +109,7 @@ public sealed class Settlements
     public List<CitySite> CitiesNear(double x, double z, double radius)
     {
         var result = new List<CitySite>();
-        double reach = radius + 1200;
+        double reach = radius + (terrain.Grand ? Megacity.LargestRadius : 1200);
         for (long j = CellIndex(z - reach); j <= CellIndex(z + reach); j++)
             for (long i = CellIndex(x - reach); i <= CellIndex(x + reach); i++)
                 if (CityAt(i, j) is { } c && Hypot(c.X - x, c.Z - z) <= radius + c.Radius) result.Add(c);
@@ -116,7 +143,11 @@ public sealed class Settlements
         foreach (CitySite c in cell.Cities)
         {
             double d = Hypot(x - c.X, z - c.Z), blend = Math.Min(CityBlendMax, 150 + 0.6 * Math.Abs(c.GroundY - h));
-            if (d < c.Radius + blend) y += (c.GroundY - y) * (1 - Smooth01((d - c.Radius) / blend));
+            if (d >= c.Radius + blend) continue;
+            double share = 1 - Smooth01((d - c.Radius) / blend);
+            // A river keeps its bed; the street level ends at a quay.
+            if (terrain.Grand && terrain.RiverAt(x, z) is var river && river.Distance < river.Half + 34) share *= Smooth01((river.Distance - river.Half - 14) / 20);
+            y += (c.GroundY - y) * share;
         }
         foreach (RoadPiece p in cell.Binned[BinOf(x, z)])
         {
@@ -145,7 +176,7 @@ public sealed class Settlements
         double paved = Airfields.PavedAt(Airfield, x, z);
         if (paved >= 1) return 1;
         Cell cell = CellAt(x, z);
-        foreach (CitySite c in cell.Cities) paved = Math.Max(paved, Cities.PavedAt(c, x, z));
+        foreach (CitySite c in cell.Cities) paved = Math.Max(paved, terrain.Grand ? Megacity.PavedAt(c, terrain.Seed, x, z) : Cities.PavedAt(c, x, z));
         foreach (RoadPiece p in cell.Binned[BinOf(x, z)])
         {
             if (paved >= 1) break;
@@ -241,6 +272,7 @@ public sealed class Settlements
     /// <summary>Next to the city nearest the origin where the ground allows it.</summary>
     private RunwayRect PickAirfield()
     {
+        if (home is not null && Airfields.NearCity(terrain, home, CitiesNear(home.X, home.Z, 6000)) is { } beside) return beside;
         var found = new List<CitySite>();
         for (int ring = 0; ring <= 6 && found.Count == 0; ring++)
         {

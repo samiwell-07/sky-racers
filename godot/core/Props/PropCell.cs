@@ -5,8 +5,8 @@ using static SkyRacers.Core.MathUtil;
 
 namespace SkyRacers.Core;
 
-/// <summary>Y is the base of the trunk. R, G, B tint the tree.</summary>
-public readonly record struct Tree(bool Conifer, double X, double Y, double Z, double Height, double WidthScale, double Rotation, float R, float G, float B)
+/// <summary>Y is the base of the trunk. R, G, B tint the tree. Cover is how closed the forest around it is (0..1).</summary>
+public readonly record struct Tree(bool Conifer, double X, double Y, double Z, double Height, double WidthScale, double Rotation, float R, float G, float B, float Cover = 0)
 {
     public double Reach => Height * WidthScale * 0.4;
 }
@@ -15,20 +15,62 @@ public readonly record struct Tree(bool Conifer, double X, double Y, double Z, d
 public readonly record struct Rock(double X, double Y, double Z, double Radius, double Squash, double Rotation, double Shade);
 
 /// <summary>Y is the base of the walls. RoofHeight 0 = a flat-roofed city building.</summary>
-public readonly record struct Building(double X, double Y, double Z, double Width, double Depth, double WallHeight, double RoofHeight, double Heading, int WallColor, int RoofColor);
+public readonly record struct Building(double X, double Y, double Z, double Width, double Depth, double WallHeight, double RoofHeight, double Heading, int WallColor, int RoofColor)
+{
+    /// <summary>Width of a tapered building's top, as a share of its base.</summary>
+    public const double TaperTop = 0.5;
+    public BuildingShape Shape { get; init; }
+    public BuildingStyle Style { get; init; }
+    /// <summary>Drawn far away too, as part of the skyline.</summary>
+    public bool Tall { get; init; }
+    /// <summary>Stands on the ground, not on another part.</summary>
+    public bool Grounded { get; init; } = true;
+    public double Reach => Hypot(Width, Depth) / 2;
+
+    public bool Contains(double x, double y, double z)
+    {
+        double height = WallHeight + RoofHeight * 0.6;
+        if (y < Y || y > Y + height) return false;
+        double shrink = Shape == BuildingShape.Taper ? 1 - (1 - TaperTop) * (y - Y) / height : 1;
+        if (Shape == BuildingShape.Round) return Hypot(x - X, z - Z) <= Width / 2;
+        return PropShapes.InsideBox(x, y, z, X, Y, Z, Width / 2 * shrink, Depth / 2 * shrink, height, Heading);
+    }
+}
+
+/// <summary>
+/// The forest of one cell on a grid of points 20 m apart, one row more than the cell on each side:
+/// how closed it is (0..1), the ground below, and how many of its trees are conifers.
+/// </summary>
+public sealed class ForestGrid
+{
+    public const int Points = 23;
+    public const double Step = PropCell.Size / 20;
+    public readonly float[] Cover = new float[Points * Points], Ground = new float[Points * Points], Conifers = new float[Points * Points], Height = new float[Points * Points];
+    public bool Any;
+
+    /// <summary>A value between the grid points; x and z in meters from the cell's corner.</summary>
+    public static double At(float[] grid, double x, double z)
+    {
+        double u = Clamp(x / Step + 1, 0, Points - 1.001), v = Clamp(z / Step + 1, 0, Points - 1.001);
+        int i = (int)u, j = (int)v, k = j * Points + i;
+        return Lerp(Lerp(grid[k], grid[k + 1], u - i), Lerp(grid[k + Points], grid[k + Points + 1], u - i), v - j);
+    }
+}
 
 /// <summary>Everything standing in one square cell. Trees and rocks are sorted by Z for fast lookups.</summary>
 public sealed class PropCell
 {
     public const double Size = 400;
     /// <summary>Largest reach of an obstacle past its own position.</summary>
-    private const double Reach = 32, TopStep = 16;
-    private const int TopSize = 29;
+    private const double Reach = 56, TopStep = 16;
+    private const int TopSize = 32;
 
     public readonly int CellX, CellZ;
     public readonly Tree[] Trees;
     public readonly Rock[] Rocks;
     public readonly Building[] Buildings;
+    /// <summary>Null where no forest grows.</summary>
+    public ForestGrid? Forest { get; init; }
     public readonly double MaxTop = double.NegativeInfinity;
     private readonly double minX = double.PositiveInfinity, maxX = double.NegativeInfinity, minZ = double.PositiveInfinity, maxZ = double.NegativeInfinity;
     private readonly double treeReach, rockReach;
@@ -62,8 +104,8 @@ public sealed class PropCell
         }
         foreach (Building b in Buildings)
         {
-            Grow(ref minX, ref maxX, b.X, 25);
-            Grow(ref minZ, ref maxZ, b.Z, 25);
+            Grow(ref minX, ref maxX, b.X, b.Reach);
+            Grow(ref minZ, ref maxZ, b.Z, b.Reach);
             MaxTop = Math.Max(MaxTop, b.Y + b.WallHeight + b.RoofHeight);
         }
     }
@@ -84,8 +126,7 @@ public sealed class PropCell
         }
         foreach (Building b in Buildings)
         {
-            if (Math.Abs(x - b.X) > 25 || Math.Abs(z - b.Z) > 25) continue;
-            if (PropShapes.InsideBox(x, y, z, b.X, b.Y, b.Z, b.Width / 2, b.Depth / 2, b.WallHeight + b.RoofHeight * 0.6, b.Heading)) return ObstacleKind.Building;
+            if (Math.Abs(x - b.X) <= b.Reach && Math.Abs(z - b.Z) <= b.Reach && b.Contains(x, y, z)) return ObstacleKind.Building;
         }
         return ObstacleKind.None;
     }

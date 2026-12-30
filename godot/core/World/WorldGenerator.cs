@@ -48,6 +48,8 @@ public interface IWorld
 {
     WorldSpec Spec { get; }
     TerrainConfig Config { get; }
+    /// <summary>The Godot version's huge cities and tall forests, instead of exactly the web version's.</summary>
+    bool Grand => false;
     /// <summary>Final ground height: what is drawn and collided with.</summary>
     double HeightAt(double x, double z);
     /// <summary>Water surface height, or -Infinity where there is no water.</summary>
@@ -63,10 +65,16 @@ public interface IWorld
     IReadOnlyList<BridgeSite> BridgesNear(double x, double z, double radius);
 }
 
+/// <summary>The nearest river from some point: distance to its middle, half its width, its water level.</summary>
+public readonly record struct RiverPoint(double Distance, double Half, double Level);
+
 /// <summary>Natural terrain, before roads and cities reshape it.</summary>
 public interface ITerrainSampler
 {
     uint Seed { get; }
+    /// <summary>The Godot version's cities, instead of exactly the web version's.</summary>
+    bool Grand => false;
+    RiverPoint RiverAt(double x, double z) => new(double.PositiveInfinity, 0, 0);
     double BaseHeightAt(double x, double z);
     double WaterLevelAt(double x, double z);
 }

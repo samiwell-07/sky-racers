@@ -6,7 +6,7 @@ render_mode unshaded, fog_disabled, blend_mul, depth_draw_never, cull_disabled, 
 // The soft shadow of one tree, rock or building, laid over the ground. Each instance's matrix is not
 // a matrix but a description: column 0 = (radius or half width, height, kind), column 1 = the
 // ground's normal, column 2 = (half depth, cos, sin of the heading), column 3 = the place.
-// Kinds: 0 conifer, 1 broadleaf, 2 rock, 3 building.
+// Kinds: 0 conifer, 1 broadleaf, 2 rock, 3 building, 4 the foot of a tower (its shadow is in the shade map).
 uniform float reach = 1100.0;
 
 varying vec2 at;
@@ -18,7 +18,7 @@ void vertex() {
 	vec3 a = MODEL_MATRIX[0].xyz, n = MODEL_MATRIX[1].xyz, c = MODEL_MATRIX[2].xyz, root = MODEL_MATRIX[3].xyz;
 	float up = max(sun_dir.y, 0.05), slope = length(sun_dir.xz) / up;
 	// Low sun: very long shadows get cut, they would leave the ground.
-	float run = min(a.y * slope, a.y * 2.6);
+	float run = a.z > 3.5 ? 0.0 : min(a.y * slope, a.y * 2.6);
 	float wide = (a.z > 2.5 ? length(vec2(a.x, c.x)) : a.x) * 1.35 + 0.4;
 	vec2 dir = -normalize(sun_dir.xz + vec2(1e-5)), side = vec2(-dir.y, dir.x);
 	at = vec2(mix(-wide, run + wide, VERTEX.x), VERTEX.z * wide);
@@ -58,6 +58,7 @@ void fragment() {
 		}
 		mask = max(mask, 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.6, d));
 	}
+	mask *= step(kind, 3.5);
 	// The sky's light is missing right around the foot, even without sun.
 	float foot = kind > 2.5 ? length(max(abs(vec2(at.x * turn.y + at.y * turn.z, at.x * turn.z - at.y * turn.y)) - vec2(r, turn.x), vec2(0.0))) / 2.2 : length(at) / max(r, 0.3);
 	float close = exp(-foot * foot * 2.2) * 0.42;
