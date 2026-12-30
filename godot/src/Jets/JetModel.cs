@@ -20,6 +20,8 @@ public sealed class JetModel
     public List<ShaderMaterial> Materials = new();
     public AirView Air = null!;
     private float sunShare = 1;
+    /// <summary>1 in the sun, 0 behind a mountain, with a smooth change.</summary>
+    public float SunShare => sunShare;
 
     /// <summary>Moves the surfaces to match the flight.</summary>
     public void Pose(Aircraft jet, double dt)

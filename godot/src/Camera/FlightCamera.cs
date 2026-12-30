@@ -9,7 +9,7 @@ public enum View { Chase, Cockpit }
 /// <summary>The camera: behind the jet, or at the pilot's eyes.</summary>
 public sealed class FlightCamera
 {
-    private const float Distance = 22, Height = 5, LookDown = 6, ChaseFov = 68, CockpitFov = 74, SpeedFov = 8;
+    private const float Distance = 22, Height = 5, LookDown = 6, ChaseFov = 68, CockpitFov = 66, SpeedFov = 8, HeadDown = 6;
     private Quaternion smooth = Quaternion.Identity;
     private Vector3 position, sway;
     private float fov = ChaseFov;
@@ -21,6 +21,9 @@ public sealed class FlightCamera
 
     public Camera3D Camera { get; }
     public View View { get; set; } = View.Chase;
+    /// <summary>The pilot's usual eye point in the world, and the camera measured from it.</summary>
+    public Transform3D Cabin { get; private set; } = Transform3D.Identity;
+    public Transform3D Head { get; private set; } = Transform3D.Identity;
     /// <summary>Added by crashes and hits; fades by itself.</summary>
     public double Impulse { get; set; }
 
@@ -65,10 +68,15 @@ public sealed class FlightCamera
             // The head gives a little: down when pulling G, sideways when rolling.
             var push = new Vector3(0, (float)Math.Clamp(-(t.GLoad - 1) * 0.006, -0.05, 0.03), (float)Math.Clamp((t.GLoad - 1) * 0.002, -0.01, 0.02));
             sway = sway.Lerp(push, (float)MathUtil.DampFactor(6, dt));
-            Quaternion head = new Quaternion(Vector3.Up, look.X) * new Quaternion(Vector3.Right, look.Y);
-            Camera.Transform = new Transform3D(new Basis(turn * head), jet.Origin + turn * (eye + sway + shake * 0.05f));
+            Quaternion head = new Quaternion(Vector3.Up, look.X) * new Quaternion(Vector3.Right, look.Y - Mathf.DegToRad(HeadDown));
+            // Turning the head also moves the eyes a little.
+            var lean = new Vector3(-Mathf.Sin(look.X) * 0.05f, 0, (1 - Mathf.Cos(look.X)) * -0.04f);
+            Head = new Transform3D(new Basis(head), sway + lean + shake * 0.03f);
+            Cabin = new Transform3D(new Basis(turn), jet.Origin + turn * eye);
+            Camera.Transform = new Transform3D(new Basis(turn * head), Cabin * Head.Origin);
         }
-        float wide = (View == View.Chase ? ChaseFov : CockpitFov) + SpeedFov * (float)MathUtil.Clamp((t.Speed - 100) / 150, 0, 1);
+        float fast = (float)MathUtil.Clamp((t.Speed - 100) / 150, 0, 1);
+        float wide = View == View.Chase ? ChaseFov + SpeedFov * fast : CockpitFov + SpeedFov * 0.4f * fast;
         fov += (wide - fov) * (float)MathUtil.DampFactor(3, dt);
         Camera.Fov = fov;
     }

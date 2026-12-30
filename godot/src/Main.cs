@@ -24,6 +24,8 @@ public partial class Main : Node3D
     private Weather weather = null!;
     private Aircraft jet = null!;
     private JetView jetView = null!;
+    private readonly FlightData data = new();
+    private CockpitView cockpit = null!;
     private GroundHandling wheels = null!;
     private readonly ImpactTracker impacts = new();
     private readonly GTolerance pilot = new();
@@ -61,6 +63,7 @@ public partial class Main : Node3D
         jet = new Aircraft(def);
         jetView = new JetView(def, settings.Look, world.Air);
         AddChild(jetView);
+        AddChild(cockpit = new CockpitView(world.Air, data));
         wheels = new GroundHandling(world.World.Airfield);
         if (args.GetValueOrDefault("view") == "cockpit") view.View = View.Cockpit;
         if (Numbers("stick") is { } s) scripted = new FlightControls { Pitch = s[0], Roll = s[1], ThrottleLever = s[2] };
@@ -148,13 +151,22 @@ public partial class Main : Node3D
         double agl = world.Collision.AltitudeAboveGround(jet.Position);
         jetView.Refresh(jet, Engine.GetPhysicsInterpolationFraction(), view.Camera.GlobalPosition, dt);
         CanopyShape canopy = JetDesign.Get(jet.Definition.Id).Canopy;
-        view.Refresh(jetView.Model.Root.GlobalTransform, new Vector3(0, (float)(canopy.Y + canopy.Height * 0.55), (float)canopy.Z), t, controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
-        jetView.ShowBody = view.View == View.Chase;
+        view.Refresh(jetView.Model.Root.GlobalTransform, new Vector3(0, (float)(canopy.Y + canopy.Height * 0.55), (float)canopy.Z), t, Numbers("look") is { } l ? new Vector2((float)l[0], (float)l[1]) : controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
+        bool inside = view.View == View.Cockpit && respawn <= 0;
+        jetView.ShowBody = !inside;
+        cockpit.Visible = inside;
+        world.Air.Sun.DirectionalShadowMaxDistance = inside ? 2.5f : 160;
+        data.Read(jet, agl, false, wheels.Grounded, jetView.LightsOn, dt);
+        if (inside)
+        {
+            cockpit.WantGear = jet.GearDown;
+            cockpit.Refresh(scripted ?? controls.Read(), controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
+        }
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
         post.SharpDistance = view.View == View.Chase ? 42 : 4;
-        post.MotionBlur = (float)settings.BlurStrength;
+        post.MotionBlur = (float)Number("blur", settings.BlurStrength);
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
         TakePicture(dt);
@@ -193,6 +205,7 @@ public partial class Main : Node3D
     }
 
     private double flown, frames, busy;
+    private int taken;
 
     private void TakePicture(double dt)
     {
@@ -207,16 +220,22 @@ public partial class Main : Node3D
             settled = world.Settled ? settled + 1 : 0;
             return;
         }
+        double before = flown;
         flown += dt;
+        // --gear 0.5 presses the gear button half a second into the flight; --lamps does the lights.
+        if (args.ContainsKey("gear") && before < Number("gear", 0) && flown >= Number("gear", 0)) jet.GearDown = !jet.GearDown;
+        if (args.ContainsKey("lamps") && before < Number("lamps", 0) && flown >= Number("lamps", 0)) jetView.LightsOn = !jetView.LightsOn;
         if (flown > 0.5)
         {
             frames++;
             busy += dt;
             slowest = Math.Max(slowest, dt);
         }
-        if (flown < Number("after", 0.4)) return;
+        double[] times = Numbers("after") ?? new[] { 0.4 };
+        if (flown < times[taken]) return;
         GD.Print($"SHOT at {time:0.0} s, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
-        GetViewport().GetTexture().GetImage().SavePng(path);
-        GetTree().Quit();
+        // Several times make several pictures: name.png, name-1.png, ...
+        GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
+        if (++taken == times.Length) GetTree().Quit();
     }
 }

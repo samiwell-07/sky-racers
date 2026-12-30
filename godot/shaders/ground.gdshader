@@ -29,26 +29,32 @@ vec4 flat_layer(vec2 p, vec2 dx, vec2 dy, float layer, float scale, inout vec3 b
 	return vec4(c.rgb * mix(0.55, 1.0, d.w), c.a) * weight;
 }
 
-// A layer projected from the sides, so cliffs are not stretched.
+// A layer projected from whichever sides face the surface, so neither cliffs nor high plains stretch.
 vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, inout vec3 bump, float weight) {
-	vec2 w = pow(abs(n.xz), vec2(5.0));
-	float side = w.x / (w.x + w.y + 1e-5);
+	vec3 w = pow(abs(n), vec3(7.0));
+	w = max(w / (w.x + w.y + w.z) - 0.06, vec3(0.0));
+	w /= w.x + w.y + w.z;
 	vec4 total = vec4(0.0);
-	if (side > 0.02) {
+	if (w.x > 0.0) {
 		vec4 c = textureGrad(ground_color, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
 		vec4 d = textureGrad(ground_detail, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
-		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * side;
-		bump += vec3(0.0, d.y - 0.5, d.x - 0.5) * 2.0 * weight * side;
+		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * w.x;
+		bump += vec3(0.0, d.y - 0.5, d.x - 0.5) * 2.0 * weight * w.x;
 	}
-	if (side < 0.98) {
+	if (w.z > 0.0) {
 		vec4 c = textureGrad(ground_color, vec3(p.x * scale, -p.y * scale, layer), dx.xy * scale, dy.xy * scale);
 		vec4 d = textureGrad(ground_detail, vec3(p.x * scale, -p.y * scale, layer), dx.xy * scale, dy.xy * scale);
-		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * (1.0 - side);
-		bump += vec3(d.x - 0.5, d.y - 0.5, 0.0) * 2.0 * weight * (1.0 - side);
+		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * w.z;
+		bump += vec3(d.x - 0.5, d.y - 0.5, 0.0) * 2.0 * weight * w.z;
+	}
+	if (w.y > 0.0) {
+		vec4 c = textureGrad(ground_color, vec3(p.xz * scale, layer), dx.xz * scale, dy.xz * scale);
+		vec4 d = textureGrad(ground_detail, vec3(p.xz * scale, layer), dx.xz * scale, dy.xz * scale);
+		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * w.y;
+		bump += vec3(d.x - 0.5, 0.0, 0.5 - d.y) * 2.0 * weight * w.y;
 	}
 	return total * weight;
 }
-
 void fragment() {
 	vec3 n = normalize(world_normal);
 	vec3 dx = dFdx(world_pos), dy = dFdy(world_pos);
