@@ -49,12 +49,12 @@ public static class PropMeshes
     {
         var w = new MeshWriter();
         if (detail < 2) Cone(w, 0, 0.5f, 0.032f, 0.02f, detail == 0 ? 5 : 3, new Color(0.13f, 0.105f, 0.08f));
-        int balls = detail == 0 ? 6 : detail == 1 ? 2 : 1;
+        int balls = detail == 0 ? 11 : detail == 1 ? 3 : 1;
         for (int b = 0; b < balls; b++)
         {
-            float a = b * 2.4f, off = balls == 1 ? 0 : 0.15f;
-            var center = new Vector3(Mathf.Cos(a) * off, 0.62f + (balls > 1 ? Mathf.Sin(b * 1.9f) * 0.13f : 0), Mathf.Sin(a) * off);
-            Ball(w, center, balls == 1 ? 0.33f : 0.235f, detail == 0 ? 1 : 0, 0.22f, (p, n) =>
+            float a = b * 2.4f, off = balls == 1 ? 0 : detail == 0 ? 0.10f + 0.11f * Frac(b * 0.618f) : 0.13f;
+            var center = new Vector3(Mathf.Cos(a) * off, 0.62f + (balls > 1 ? Mathf.Sin(b * 1.9f) * (detail == 0 ? 0.19f : 0.12f) : 0), Mathf.Sin(a) * off);
+            Ball(w, center, balls == 1 ? 0.33f : detail == 0 ? 0.165f + 0.05f * Frac(b * 0.377f) : 0.225f, detail == 0 ? 1 : 0, 0.22f, (p, n) =>
             {
                 float shade = Mathf.Clamp(0.45f + (p.Y - 0.45f) * 1.3f, 0.25f, 1) * (0.75f + 0.5f * Frac(Mathf.Sin(p.X * 91 + p.Z * 53) * 91.7f));
                 return new Color(0.105f, 0.15f, 0.04f) * shade;

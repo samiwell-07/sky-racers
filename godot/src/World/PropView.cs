@@ -23,6 +23,7 @@ public sealed partial class PropView : Node3D
     {
         public PropCell Cell = null!;
         public float[]?[] Buffers = new float[6][];
+        public float[]? Shadows;
     }
 
     private sealed class CellView
@@ -38,6 +39,10 @@ public sealed partial class PropView : Node3D
     private readonly ArrayMesh[][] meshes = new ArrayMesh[6][];
     private readonly Material[] materials;
     private readonly Material structureMaterial;
+    private const float ShadowReach = 1100;
+    private readonly ShaderMaterial shadowMaterial;
+    private readonly ArrayMesh shadowMesh;
+    private readonly List<MultiMeshInstance3D> shadowNodes = new();
     private readonly Dictionary<(int, int), CellView?> cells = new();
     private readonly ConcurrentQueue<CellData> finished = new();
     private readonly Dictionary<object, Node3D> structures = new();
@@ -65,6 +70,7 @@ public sealed partial class PropView : Node3D
         ShaderMaterial Material(string name)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/{name}.gdshader") };
+            m.SetShaderParameter("noise_map", Noise.Texture);
             return air.Register(m);
         }
         ShaderMaterial leaves = Material("leaves"), rock = Material("solid"), roof = Material("solid"), house = Material("building"), tower = Material("building"), concrete = Material("solid");
@@ -77,10 +83,25 @@ public sealed partial class PropView : Node3D
         tower.SetShaderParameter("tower", true);
         materials = new Godot.Material[] { leaves, leaves, rock, house, roof, tower };
         structureMaterial = concrete;
+        shadowMaterial = Material("shadow");
+        shadowMaterial.RenderPriority = -90;
+        shadowMaterial.SetShaderParameter("reach", ShadowReach);
+        var q = new MeshWriter();
+        foreach (var (u, v) in new[] { (0f, -1f), (1f, -1f), (1f, 1f), (0f, -1f), (1f, 1f), (0f, 1f) }) q.Add(new Vector3(u, 0, v), Vector3.Up, Colors.White);
+        shadowMesh = q.Build();
         Leaves = leaves;
     }
 
     public ShaderMaterial Leaves { get; }
+
+    /// <summary>For measuring what the soft shadows cost.</summary>
+    public bool ShadowsVisible
+    {
+        set
+        {
+            foreach (MultiMeshInstance3D s in shadowNodes) if (IsInstanceValid(s)) s.Visible = value;
+        }
+    }
 
     /// <summary>How far trees and buildings are drawn.</summary>
     public double ViewDistance { get; set; } = 4400;
@@ -109,7 +130,7 @@ public sealed partial class PropView : Node3D
                 if (d > ViewDistance || cells.ContainsKey((i, j))) continue;
                 cells[(i, j)] = null;
                 (int x, int z) = (i, j);
-                builder.Add(d + 150, (_, placement) => finished.Enqueue(Pack(placement.Generate(x, z))));
+                builder.Add(d + 150, (w, placement) => finished.Enqueue(Pack(placement.Generate(x, z), w)));
             }
         }
         foreach (var (key, view) in cells.ToList())
@@ -136,23 +157,36 @@ public sealed partial class PropView : Node3D
         b.AddRange(new[] { (float)(cos * sx), 0, (float)(sin * sz), (float)x, 0, (float)sy, 0, (float)y, (float)(-sin * sx), 0, (float)(cos * sz), (float)z, c.R, c.G, c.B, 1 });
     }
 
-    private static CellData Pack(PropCell cell)
+    /// <summary>What shadow.gdshader needs to know about one object, in place of a matrix.</summary>
+    private static void PutShadow(List<float> b, IWorld world, double x, double y, double z, double ox, double oz, double radius, double height, int kind, double depth = 0, double turn = 0)
     {
+        const double e = 3;
+        double here = world.HeightAt(x, z);
+        var n = new Vector3((float)(here - world.HeightAt(x + e, z)), (float)e, (float)(here - world.HeightAt(x, z + e))).Normalized();
+        b.AddRange(new[] { (float)radius, n.X, (float)depth, (float)(x - ox), (float)height, n.Y, (float)Math.Cos(turn), (float)Math.Max(here, y), kind, n.Z, (float)-Math.Sin(turn), (float)(z - oz), 1, 1, 1, 1 });
+    }
+
+    private static CellData Pack(PropCell cell, IWorld world)
+    {
+        var shadows = new List<float>();
         double ox = cell.CellX * PropCell.Size, oz = cell.CellZ * PropCell.Size;
         var lists = new List<float>[6];
         for (int k = 0; k < 6; k++) lists[k] = new List<float>();
         foreach (Tree t in cell.Trees)
         {
             double w = t.Height * t.WidthScale;
+            PutShadow(shadows, world, t.X, t.Y, t.Z, ox, oz, w * (t.Conifer ? 0.27 : 0.36), t.Height, t.Conifer ? 0 : 1);
             Put(lists[t.Conifer ? 0 : 1], t.X - ox, t.Y, t.Z - oz, t.Rotation, w, t.Height, w, new Color(t.R, t.G, t.B));
         }
+        foreach (Rock r in cell.Rocks) PutShadow(shadows, world, r.X, r.Y, r.Z, ox, oz, r.Radius, r.Radius * r.Squash, 2);
         foreach (Rock r in cell.Rocks) Put(lists[2], r.X - ox, r.Y, r.Z - oz, r.Rotation, r.Radius, r.Radius * r.Squash, r.Radius, Colors.White * (float)r.Shade);
         foreach (Building b in cell.Buildings)
         {
+            PutShadow(shadows, world, b.X, b.Y, b.Z, ox, oz, b.Width / 2, b.WallHeight + b.RoofHeight * 0.6, 3, b.Depth / 2, b.Heading);
             Put(lists[b.RoofHeight == 0 ? 5 : 3], b.X - ox, b.Y, b.Z - oz, b.Heading, b.Width, b.WallHeight, b.Depth, MeshWriter.Hex(b.WallColor));
             if (b.RoofHeight > 0) Put(lists[4], b.X - ox, b.Y + b.WallHeight, b.Z - oz, b.Heading, b.Width, b.RoofHeight, b.Depth, MeshWriter.Hex(b.RoofColor));
         }
-        return new CellData { Cell = cell, Buffers = lists.Select(l => l.Count > 0 ? l.ToArray() : null).ToArray() };
+        return new CellData { Cell = cell, Buffers = lists.Select(l => l.Count > 0 ? l.ToArray() : null).ToArray(), Shadows = shadows.Count > 0 ? shadows.ToArray() : null };
     }
 
     private void Upload(CellData data)
@@ -172,6 +206,15 @@ public sealed partial class PropView : Node3D
             mm.Buffer = buffer;
             view.Node.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = materials[k], CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             view.Parts.Add((mm, (Kind)k));
+        }
+        if (data.Shadows is { } shade)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = shadowMesh, InstanceCount = shade.Length / 16 };
+            mm.Buffer = shade;
+            var node = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = shadowMaterial, CustomAabb = box.Grow(20), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = ShadowReach + size };
+            view.Node.AddChild(node);
+            shadowNodes.RemoveAll(s => !IsInstanceValid(s));
+            shadowNodes.Add(node);
         }
         AddChild(view.Node);
         cells[key] = view;

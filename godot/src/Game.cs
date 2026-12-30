@@ -35,6 +35,7 @@ public sealed partial class Game : Node3D
     private JetView jetView = null!;
     private CockpitView cockpit = null!;
     private GroundHandling wheels = null!;
+    private LowFlightView stirred = null!;
     private WorldSpec shownWorld;
 
     private Phase phase = Phase.Loading;
@@ -106,6 +107,7 @@ public sealed partial class Game : Node3D
         scene.AddChild(post);
         weather = new Weather(world.World, settings.Weather);
         wheels = new GroundHandling(world.World.Airfield);
+        scene.AddChild(stirred = new LowFlightView(world));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
         jet = null!;
@@ -137,6 +139,7 @@ public sealed partial class Game : Node3D
         world.Air.SetTime(settings.TimeOfDay);
         post.Cover = (float)settings.Clouds;
         post.MotionBlur = (float)settings.BlurStrength;
+        post.Beams = settings.Sunbeams && settings.Quality != Quality.Low ? 1 : 0;
         weather.Settings = settings.Weather;
         data.RadarRange = settings.RadarRange;
         (Color fabric, Color leather) = settings.Gloves switch
@@ -415,6 +418,7 @@ public sealed partial class Game : Node3D
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
         }
+        stirred.Refresh(respawn > 0 ? null : jet.Position, agl, t.Speed, wheels.Grounded);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);

@@ -59,5 +59,5 @@ void sun_on(vec3 n, vec3 l, vec3 v, vec3 color, inout vec3 d, inout vec3 s) {
 	vec3 f0 = mix(vec3(0.04), gloss_color, gloss_metal), f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
 	float k = a * 0.5, shadowing = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
 	d += nl * color * (1.0 - gloss_metal) / PI;
-	s += min(a2 / (PI * q * q) * shadowing * 0.25 * nl, 1.6) * f * color;
+	s += min(a2 / (PI * q * q) * shadowing * 0.25 * nl, 0.7) * f * color;
 }

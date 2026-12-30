@@ -46,6 +46,8 @@ public sealed partial class PostView : Node3D
     public float MotionBlur { get; set; } = 1;
     /// <summary>Everything nearer than this stays sharp.</summary>
     public float SharpDistance { get; set; } = 40;
+    /// <summary>Visible sunbeams: 0 = off, 1 = normal.</summary>
+    public float Beams { get; set; } = 1;
     public float Blackout { get; set; }
     public float Redout { get; set; }
     /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
@@ -90,6 +92,12 @@ public sealed partial class PostView : Node3D
         post.SetShaderParameter("sharp_distance", SharpDistance);
         post.SetShaderParameter("blackout", Blackout);
         post.SetShaderParameter("redout", Redout);
+        Vector3 toSun = now.Basis.Inverse() * air.SunDirection;
+        // Only a low sun, near the picture, makes beams.
+        float low = (float)(1 - MathUtil.Smoothstep(0.25, 0.7, air.SunDirection.Y)) * (1 - air.Night), front = (float)MathUtil.Smoothstep(0.1, 0.45, -toSun.Z);
+        Vector2 spot = toSun.Z < -0.05f ? new Vector2(toSun.X / -toSun.Z / (half * aspect), -toSun.Y / -toSun.Z / half) * 0.5f + new Vector2(0.5f, 0.5f) : Vector2.Zero;
+        post.SetShaderParameter("beams", Beams * low * 0.11f);
+        post.SetShaderParameter("sun_spot", new Vector3(spot.X, spot.Y, front > 0 ? front : -1));
         lastEye = now.Origin;
         cut = false;
     }

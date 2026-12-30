@@ -87,6 +87,8 @@ void fragment() {
 		if (green > 0.02) {
 			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 1.0, zoom / 46.0, bump, soft * green) * vec4(mix(vec3(1.12, 1.2, 1.05), vec3(1.15, 0.98, 0.85), high), 1.0);
 		}
+		// The photos are greener than grass seen from a jet.
+		col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 1.0, 0.86), 0.36);
 		// Damp, darker ground beside water.
 		col.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.12, COLOR.a));
 	}
@@ -126,7 +128,8 @@ void fragment() {
 	float lit = sun_visible(world_pos);
 
 	float open = clamp(0.35 + COLOR.b * 1.1, 0.0, 1.0);
-	vec3 bounce = sun_light * max(sun_dir.y, 0.0) * 0.09 * lit;
+	// Sunlit ground lights up what is around it, also across a valley.
+	vec3 bounce = sun_light * (max(sun_dir.y, 0.0) * 0.09 * lit + 0.022);
 	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5) + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit;
 	ALBEDO = mix(albedo * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

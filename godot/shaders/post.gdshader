@@ -19,6 +19,9 @@ uniform float vignette = 0.32;
 uniform float blackout = 0.0;
 uniform float redout = 0.0;
 uniform float saturation = 1.1;
+// Sunbeams: strength, and the sun's place on the screen (z < 0 when it is behind).
+uniform float beams = 0.0;
+uniform vec3 sun_spot = vec3(0.5, 0.5, -1.0);
 
 const float REACH = 26000.0;
 
@@ -60,8 +63,11 @@ void fragment() {
 		}
 	}
 
-	vec4 cloud = textureLod(cloud_view, uv, 0.0);
+	// Four soft samples cover a 4 x 4 block of the small cloud picture, which hides its grain.
+	vec2 texel = 1.0 / vec2(textureSize(cloud_view, 0));
+	vec4 cloud = 0.25 * (textureLod(cloud_view, uv + texel, 0.0) + textureLod(cloud_view, uv - texel, 0.0) + textureLod(cloud_view, uv + vec2(texel.x, -texel.y), 0.0) + textureLod(cloud_view, uv + vec2(-texel.x, texel.y), 0.0));
 	if (cloud.a > 0.003) {
+		cloud.rgb /= cloud.a;
 		float far = cloud.b * cloud.b * REACH;
 		bool sky = dist > 23000.0;
 		float front = sky ? 1.0 : smoothstep(-250.0, 350.0, dist - far);
@@ -69,6 +75,25 @@ void fragment() {
 		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95;
 		tone = mix(tone, haze_color(CAMERA_POSITION_WORLD, at), haze_amount(CAMERA_POSITION_WORLD, at));
 		color = mix(color, tone, cloud.a * front);
+	}
+
+	// Sunbeams: air on the way to the sun glows where nothing blocks the light.
+	if (beams > 0.0 && sun_spot.z > 0.0) {
+		vec3 dir = normalize(world - CAMERA_POSITION_WORLD);
+		float toward = max(dot(dir, sun_dir), 0.0), glow = toward * toward * toward * toward;
+		glow *= 0.35 + 0.65 * glow;
+		if (glow > 0.02) {
+			vec2 way = (sun_spot.xy - uv) * 0.92;
+			float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))), sum = 0.0;
+			for (int i = 0; i < 7; i++) {
+				vec2 at = uv + way * (float(i) + noise) / 7.0;
+				float open = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+				// Off the picture nothing is known: count it as half open.
+				float free = mix(0.5, step(textureLod(depth_map, at, 0.0).r, 0.0000001) * (1.0 - textureLod(cloud_view, at, 0.0).a * 0.8), open);
+				sum += free * (1.0 - float(i) * 0.04);
+			}
+			color += sun_light * vec3(1.0, 0.92, 0.8) * sum * 0.143 * glow * beams * sun_spot.z;
+		}
 	}
 
 	vec2 c = uv - 0.5;

@@ -55,7 +55,7 @@ public sealed class JetBuilder
             _ => (jet.Paint.Base, jet.Paint.Dark, jet.Paint.Light),
         };
         static Color Rgb(int v) => new(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
-        paintMaterial = Material("jet", ("paint_a", Rgb(a)), ("paint_b", Rgb(b)), ("paint_c", Rgb(c)), ("wrap", (int)look.Wrap), ("finish", look.Gloss ? 0.2f : 0.5f), ("tail_z", (float)tail), ("ghost", ghost));
+        paintMaterial = Material("jet", ("paint_a", Rgb(a)), ("paint_b", Rgb(b)), ("paint_c", Rgb(c)), ("wrap", (int)look.Wrap), ("finish", look.Gloss ? 0.2f : 0.6f), ("tail_z", (float)tail), ("ghost", ghost));
         darkMaterial = Material("part", ("tint", Rgb(0x2b2f33)), ("metal", 0.4f), ("rough", 0.5f));
         rubberMaterial = Material("part", ("tint", Rgb(0x1a1a1b)), ("rough", 0.85f), ("grain", 3f));
         Color glass = look.Canopy switch { CanopyTint.Smoke => Rgb(0x414958), CanopyTint.Amber => Rgb(0xdf952f), CanopyTint.Blue => Rgb(0x4189c0), _ => Rgb(0x6a5526) };

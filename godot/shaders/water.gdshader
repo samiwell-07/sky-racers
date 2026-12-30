@@ -48,12 +48,32 @@ void fragment() {
 	r.y = abs(r.y) + 0.02;
 	r = normalize(r);
 	vec3 sky = air_color(r);
-	// Mountains across the water darken its reflection.
-	if (shade_area.z > 0.0) {
-		vec3 across = world_pos + r * 900.0;
-		float ground = textureLod(shade_map, (across.xz - shade_area.xy) / shade_area.z, 0.0).r;
-		float blocked = smoothstep(0.0, 120.0, ground - across.y);
-		sky = mix(sky, sky_light * vec3(0.16, 0.18, 0.15) + sun_light * 0.03 * lit, blocked * 0.8);
+	// Mountains and shores mirror in the water: follow the reflected view over the height map.
+	if (shade_area.z > 0.0 && mirror > 0.03 && r.y < 0.75) {
+		vec3 line = normalize(mix(reflect(-view, vec3(0.0, 1.0, 0.0)), r, 0.35));
+		float step_size = 55.0, along = 40.0;
+		for (int i = 0; i < 12; i++) {
+			vec3 q = world_pos + line * along;
+			vec2 uv = (q.xz - shade_area.xy) / shade_area.z;
+			vec2 land = textureLod(shade_map, uv, 0.0).rg;
+			float above = land.x - q.y;
+			if (above > 0.0) {
+				// The slope there, from its neighbours; green low down, then rock, then snow.
+				const float cell = 1.0 / 384.0;
+				vec2 rise = vec2(textureLod(shade_map, uv + vec2(cell, 0.0), 0.0).r, textureLod(shade_map, uv + vec2(0.0, cell), 0.0).r) - land.x;
+				vec3 m = normalize(vec3(-rise.x, shade_area.z * cell, -rise.y));
+				vec3 tone = mix(vec3(0.07, 0.085, 0.03), vec3(0.15, 0.145, 0.135), smoothstep(0.1, 0.4, 1.0 - m.y + smoothstep(150.0, 500.0, q.y) * 0.3));
+				tone = mix(tone, vec3(0.7), smoothstep(560.0, 760.0, q.y) * smoothstep(0.45, 0.8, m.y));
+				float bright = smoothstep(-14.0, 14.0, land.x - land.y + 6.0) * clamp(dot(m, sun_dir), 0.0, 1.0);
+				vec3 seen = tone * (sky_light * (0.55 + 0.45 * m.y) + sun_light * bright);
+				seen = mix(seen, haze_color(world_pos, q), haze_amount(world_pos, q));
+				vec2 inside = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
+				sky = mix(sky, seen, smoothstep(0.0, 14.0 + along * 0.02, above) * inside.x * inside.y);
+				break;
+			}
+			along += step_size;
+			step_size *= 1.32;
+		}
 	}
 
 	vec3 light_in = sky_light + sun_light * max(sun_dir.y, 0.0) * 0.32 * (0.25 + 0.75 * lit);

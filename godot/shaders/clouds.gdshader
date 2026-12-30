@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
 // Volumetric clouds, drawn small and enlarged by post.gdshader. Output: R = sunlight reaching the
-// cloud, G = light from around, B = how far away it is, A = how much it covers.
+// cloud, G = light from around, B = how far away it is, A = how much it covers; RGB are multiplied by A.
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler3D puff_map : filter_linear, repeat_enable;
 uniform vec3 eye;
@@ -56,9 +56,11 @@ void fragment() {
 	} else if (eye.y < bottom || eye.y > top) {
 		t1 = -1.0;
 	}
-	COLOR = vec4(0.0, 0.0, 1.0, 0.0);
+	COLOR = vec4(0.0);
 	if (t1 > t0 && t0 < REACH && cover > 0.01) {
-		float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		// Each pixel of a 4 x 4 block starts at another depth; post.gdshader averages the block again.
+		vec2 cell = mod(floor(FRAGCOORD.xy), 4.0), low = mod(cell, 2.0), high = floor(cell / 2.0);
+		float jitter = (abs(low.x - low.y) * 8.0 + low.y * 4.0 + abs(high.x - high.y) * 2.0 + high.y + 0.5) / 16.0;
 		float seen = 1.0, lit = 0.0, soft = 0.0, depth = 0.0, weight = 0.0;
 		float toward = dot(dir, sun_dir);
 		// Bright rims near the sun, a little light straight back.
@@ -94,7 +96,7 @@ void fragment() {
 		if (alpha > 0.004) {
 			float far = depth / weight;
 			alpha *= 1.0 - smoothstep(REACH * 0.55, REACH * 0.95, far);
-			COLOR = vec4(clamp(lit / weight * 0.5, 0.0, 1.0), soft / weight, sqrt(far / REACH), alpha);
+			COLOR = vec4(vec3(clamp(lit / weight * 0.5, 0.0, 1.0), soft / weight, sqrt(far / REACH)) * alpha, alpha);
 		}
 	}
 }

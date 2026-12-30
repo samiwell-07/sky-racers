@@ -144,6 +144,8 @@ public sealed partial class AirView : Node3D
         float strength = Math.Max(sunLight.X, 0.0001f);
         sunLight = sunLight.Lerp(new Vector3(1, 0.42f, 0.17f) * strength, (float)(low * 0.75));
         skyLight += new Vector3(0.10f, 0.10f, 0.15f) * (float)(low * day);
+        // Eyes open up in the shade of a valley much more than one exposure for the whole picture can.
+        skyLight *= 1 + (0.45f + 0.5f * (float)(1 - MathUtil.Smoothstep(0.12, 0.6, elevation))) * (float)day;
         var table = (float[])air.Table.Clone();
         Vector3 dark = new Vector3(0.010f, 0.016f, 0.034f) * Night;
         for (int i = 0; i < table.Length; i += 4)

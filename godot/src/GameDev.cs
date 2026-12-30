@@ -141,6 +141,9 @@ public sealed partial class Game
             float scale = port.Scaling3DScale;
             profiler.Add("clouds", on => post.Cover = on ? cover : 0);
             profiler.Add("full-screen pass", on => post.Enabled = on);
+            float beams = post.Beams;
+            profiler.Add("sunbeams", on => post.Beams = on ? beams : 0);
+            profiler.Add("shadows of trees and buildings", on => world.Trees.ShadowsVisible = on);
             profiler.Add("glow", on => world.Air.Environment.GlowEnabled = on);
             profiler.Add("ground and water", on => world.Terrain.Visible = on);
             profiler.Add("trees and buildings", on => world.Trees.Visible = on);
