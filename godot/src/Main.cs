@@ -64,6 +64,7 @@ public partial class Main : Node3D
         wheels = new GroundHandling(world.World.Airfield);
         if (args.GetValueOrDefault("view") == "cockpit") view.View = View.Cockpit;
         if (Numbers("stick") is { } s) scripted = new FlightControls { Pitch = s[0], Roll = s[1], ThrottleLever = s[2] };
+        if (args.ContainsKey("shot") || args.ContainsKey("profile")) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         Spawn();
     }
 
@@ -100,7 +101,7 @@ public partial class Main : Node3D
     public override void _PhysicsProcess(double dt)
     {
         // Taking pictures: hold still until the world around is ready.
-        if (args.ContainsKey("shot") && settled < 12) return;
+        if (args.ContainsKey("profile") || (args.ContainsKey("shot") && settled < 12)) return;
         if (respawn > 0)
         {
             respawn -= dt;
@@ -159,10 +160,47 @@ public partial class Main : Node3D
         TakePicture(dt);
     }
 
+    private Profiler? profiler;
+
+    private void Profile(double dt)
+    {
+        if (settled < 12)
+        {
+            settled = world.Settled ? settled + 1 : 0;
+            return;
+        }
+        if (profiler is null)
+        {
+            profiler = new Profiler(GetViewport().GetViewportRid());
+            float cover = post.Cover;
+            Viewport port = GetViewport();
+            profiler.Add("clouds", on => post.Cover = on ? cover : 0);
+            profiler.Add("full-screen pass", on => post.Enabled = on);
+            profiler.Add("glow", on => world.Air.Environment.GlowEnabled = on);
+            profiler.Add("ground and water", on => world.Terrain.Visible = on);
+            profiler.Add("trees and buildings", on => world.Trees.Visible = on);
+            profiler.Add("jet", on => jetView.Visible = on);
+            profiler.Add("anything but the sky", on =>
+            {
+                post.Cover = on ? cover : 0;
+                post.Enabled = world.Terrain.Visible = world.Trees.Visible = jetView.Visible = world.Air.Environment.GlowEnabled = on;
+            });
+            profiler.Add("sun shadow map", on => world.Air.Sun.ShadowEnabled = on);
+            profiler.Add("a third of the pixels", on => port.Scaling3DScale = on ? 1 : 0.8165f);
+            profiler.Add("three quarters of the pixels", on => port.Scaling3DScale = on ? 1 : 0.5f);
+        }
+        if (profiler.Step(dt)) GetTree().Quit();
+    }
+
     private double flown, frames, busy;
 
     private void TakePicture(double dt)
     {
+        if (args.ContainsKey("profile"))
+        {
+            Profile(dt);
+            return;
+        }
         if (!args.TryGetValue("shot", out string? path)) return;
         if (settled < 12)
         {

@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode ambient_light_disabled, diffuse_lambert, specular_disabled;
+// The sun is added here instead of in light(), which would draw all of the ground a second time.
+render_mode unshaded, fog_disabled;
 
 #include "air.gdshaderinc"
 
@@ -11,7 +12,6 @@ uniform float snow_line = 620.0;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
-varying float lit;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -117,17 +117,10 @@ void fragment() {
 
 	// The photos' bumps fade out before they turn into noise.
 	n = normalize(n + bump * mix(0.95, 0.35, smoothstep(300.0, 2500.0, dist)));
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	lit = sun_visible(world_pos);
+	float lit = sun_visible(world_pos);
 
 	float open = clamp(0.35 + COLOR.b * 1.1, 0.0, 1.0);
 	vec3 bounce = sun_light * max(sun_dir.y, 0.0) * 0.09 * lit;
-	ALBEDO = albedo;
-	ROUGHNESS = 1.0;
-	EMISSION = albedo * (sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5));
-	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
-}
-
-void light() {
-	DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR * lit / PI;
+	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5) + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit;
+	ALBEDO = mix(albedo * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode ambient_light_disabled, specular_disabled, cull_disabled;
+render_mode unshaded, fog_disabled, cull_disabled;
 
 #include "air.gdshaderinc"
 
@@ -26,20 +26,10 @@ void vertex() {
 
 void fragment() {
 	// Round shading on both sides of the thin branches.
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
+	vec3 n = FRONT_FACING ? NORMAL : -NORMAL, sun = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
 	float shade = mix(0.45, 1.0, smoothstep(0.05, 0.7, up));
-	ALBEDO = tone;
-	ROUGHNESS = 1.0;
-	EMISSION = tone * (sky_light * shade * 0.95 + sun_light * max(sun_dir.y, 0.0) * 0.06 * lit);
-	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
-}
-
-void light() {
-	// Leaves let some light through, so the shaded side glows when the sun is behind the tree.
-	float facing = dot(NORMAL, LIGHT);
-	float front = clamp(facing * 0.7 + 0.3, 0.0, 1.0);
-	float through = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 4.0) * 0.55;
-	DIFFUSE_LIGHT += (front + through) * ATTENUATION * LIGHT_COLOR * lit / PI;
+	// Leaves let some light through, so trees glow when the sun is behind them.
+	float front = clamp(dot(n, sun) * 0.7 + 0.3, 0.0, 1.0), through = pow(clamp(dot(-VIEW, sun), 0.0, 1.0), 4.0) * 0.55;
+	vec3 light = sky_light * shade * 0.95 + sun_light * lit * (max(sun_dir.y, 0.0) * 0.06 + front + through);
+	ALBEDO = mix(tone * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

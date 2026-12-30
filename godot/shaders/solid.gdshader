@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode ambient_light_disabled, specular_disabled;
+render_mode unshaded, fog_disabled;
 
 #include "air.gdshaderinc"
 
@@ -28,12 +28,6 @@ void fragment() {
 		float grey = dot(photo, vec3(0.33));
 		albedo *= mix(vec3(1.0), mix(photo, vec3(grey), 0.6) * (photo_layer == 2 ? 1.0 : 3.6), photo_strength);
 	}
-	ALBEDO = albedo;
-	ROUGHNESS = 1.0;
-	EMISSION = albedo * (sky_light * (0.6 + 0.4 * world_normal.y) + sun_light * max(sun_dir.y, 0.0) * 0.07 * lit);
-	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
-}
-
-void light() {
-	DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR * lit / PI;
+	vec3 light = sky_light * (0.6 + 0.4 * world_normal.y) + sun_light * lit * (max(sun_dir.y, 0.0) * 0.07 + clamp(dot(world_normal, sun_dir), 0.0, 1.0));
+	ALBEDO = mix(albedo * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

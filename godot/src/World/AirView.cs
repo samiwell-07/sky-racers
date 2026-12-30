@@ -88,7 +88,7 @@ public sealed partial class AirView : Node3D
         m.SetShaderParameter("sun_dir", SunDirection);
         m.SetShaderParameter("sun_light", sunLight);
         m.SetShaderParameter("sky_light", skyLight);
-        m.SetShaderParameter("haze_density", 0.000075f * haze);
+        m.SetShaderParameter("haze_density", 0.00013f * haze);
         m.SetShaderParameter("cloud_map", Noise.Texture);
         m.SetShaderParameter("cloud_cover", cloudCover);
     }
@@ -120,7 +120,7 @@ public sealed partial class AirView : Node3D
         Night = (float)(1 - MathUtil.Smoothstep(-0.16, -0.02, elevation));
 
         sunLight = new Vector3(air.Sun[0], air.Sun[1], air.Sun[2]);
-        skyLight = new Vector3(air.Ambient[0], air.Ambient[1], air.Ambient[2]) * 2.1f;
+        skyLight = new Vector3(air.Ambient[0], air.Ambient[1], air.Ambient[2]) * 2.7f;
         // Clouds and bright ground around make real shade less blue than a clear sky alone.
         skyLight = skyLight.Lerp(Vector3.One * (skyLight.X * 0.3f + skyLight.Y * 0.5f + skyLight.Z * 0.2f), 0.45f);
         // The last minutes of sun are deep red in theory; a pilot's eyes adapt to it.

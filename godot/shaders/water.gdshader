@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode ambient_light_disabled;
+render_mode unshaded, fog_disabled;
 
 #include "air.gdshaderinc"
 
@@ -9,9 +9,6 @@ uniform float wave_strength = 1.0;
 uniform float now = 0.0;
 
 varying vec3 world_pos;
-varying float lit;
-varying float shine;
-varying float glitter;
 
 // Long swell; the ripples are only in the shading.
 float swell(vec2 p) {
@@ -44,7 +41,7 @@ void fragment() {
 	// Waves facing away are hidden behind others: never let the reflection look into the water.
 	n = normalize(n + view * max(0.0, 0.06 - dot(n, view)));
 
-	lit = sun_visible(world_pos);
+	float lit = sun_visible(world_pos);
 	float facing = clamp(dot(n, view), 0.0, 1.0);
 	float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0) * mix(1.0, 0.72, smoothstep(300.0, 4000.0, dist) * open);
 	vec3 r = reflect(-view, n);
@@ -70,24 +67,14 @@ void fragment() {
 	float shore = smoothstep(0.35, 0.95, COLOR.b + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
 	float foam = clamp(crest * 0.7 * wave_strength + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)), 0.0, 1.0);
 
-	ALBEDO = vec3(0.82) * foam;
-	EMISSION = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.8) * foam * sky_light;
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.0;
-	shine = (1.0 - foam) * mix(1.0, 0.55, COLOR.b);
-	// Far away, each pixel covers many waves, so the sun's glitter spreads out.
-	glitter = mix(0.1, 0.24, smoothstep(50.0, 3500.0, dist));
-	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
-}
+	vec3 color = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.82) * foam * (sky_light + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit);
 
-void light() {
-	float nl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-	DIFFUSE_LIGHT += nl * ATTENUATION * LIGHT_COLOR * lit / PI;
-	vec3 h = normalize(LIGHT + VIEW);
-	float nh = clamp(dot(NORMAL, h), 0.0, 1.0), nv = clamp(dot(NORMAL, VIEW), 0.05, 1.0), vh = clamp(dot(VIEW, h), 0.0, 1.0);
-	float a2 = glitter * glitter * glitter * glitter + 0.0004;
-	float d = nh * nh * (a2 - 1.0) + 1.0;
+	// The sun's glitter. Far away each pixel covers many waves, so it spreads out.
+	float glitter = mix(0.1, 0.24, smoothstep(50.0, 3500.0, dist));
+	vec3 h = normalize(sun_dir + view);
+	float nl = clamp(dot(n, sun_dir), 0.0, 1.0), nh = clamp(dot(n, h), 0.0, 1.0), nv = max(facing, 0.05), vh = clamp(dot(view, h), 0.0, 1.0);
+	float a2 = glitter * glitter * glitter * glitter + 0.0004, d = nh * nh * (a2 - 1.0) + 1.0;
 	float fresnel = 0.02 + 0.98 * pow(1.0 - vh, 5.0);
-	SPECULAR_LIGHT += min(a2 / (PI * d * d) * fresnel / (4.0 * max(nv, nl) + 0.1) * nl, 40.0) * LIGHT_COLOR * ATTENUATION * lit * shine;
+	color += min(a2 / (PI * d * d) * fresnel / (4.0 * max(nv, nl) + 0.1) * nl, 40.0) * PI * sun_light * lit * (1.0 - foam) * mix(1.0, 0.55, COLOR.b);
+	ALBEDO = mix(color, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }
