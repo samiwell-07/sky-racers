@@ -27,7 +27,8 @@ void fragment() {
 	vec3 to_eye = CAMERA_POSITION_WORLD - world_pos;
 	float dist = length(to_eye);
 	vec3 view = to_eye / dist;
-	float open = COLOR.g, depth = COLOR.r;
+	// Edge smoothing can read colors from just outside a triangle, far beyond 0..1.
+	float open = clamp(COLOR.g, 0.0, 1.0), depth = clamp(COLOR.r, 0.0, 1.0), bank = clamp(COLOR.b, 0.0, 1.0);
 	vec2 p = world_pos.xz;
 
 	// Three sizes of waves moving in different directions; small ones fade with distance.
@@ -84,7 +85,7 @@ void fragment() {
 	body += vec3(0.02, 0.09, 0.08) * light_in * max(0.0, a.z + b.z - 1.05) * open;
 
 	float crest = smoothstep(0.74, 0.92, (a.z * 0.55 + b.z * 0.45) + (c.a - 0.5) * 0.24) * open * middle;
-	float shore = smoothstep(0.35, 0.95, COLOR.b + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
+	float shore = smoothstep(0.35, 0.95, bank + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
 	float foam = clamp(crest * 0.7 * wave_strength + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)), 0.0, 1.0);
 
 	vec3 color = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.82) * foam * (sky_light + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit);
@@ -95,6 +96,6 @@ void fragment() {
 	float nl = clamp(dot(n, sun_dir), 0.0, 1.0), nh = clamp(dot(n, h), 0.0, 1.0), nv = max(facing, 0.05), vh = clamp(dot(view, h), 0.0, 1.0);
 	float a2 = glitter * glitter * glitter * glitter + 0.0004, d = nh * nh * (a2 - 1.0) + 1.0;
 	float fresnel = 0.02 + 0.98 * pow(1.0 - vh, 5.0);
-	color += min(a2 / (PI * d * d) * fresnel / (4.0 * max(nv, nl) + 0.1) * nl, 40.0) * PI * sun_light * lit * (1.0 - foam) * mix(1.0, 0.55, COLOR.b);
+	color += min(a2 / (PI * d * d) * fresnel / (4.0 * max(nv, nl) + 0.1) * nl, 40.0) * PI * sun_light * lit * (1.0 - foam) * mix(1.0, 0.55, bank);
 	ALBEDO = mix(color, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

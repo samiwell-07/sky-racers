@@ -34,9 +34,11 @@ public sealed partial class WorldView : Node3D
         Trees = new PropView(builder, World, Props, Air, photos);
         leaves = Trees.Leaves;
         AddChild(Trees);
-        AddChild(Runway());
+        AddChild(runway = Runway());
     }
 
+    private readonly Node3D runway;
+    public bool RunwayVisible { set => runway.Visible = value; }
     public IWorld World { get; }
     public HeightField Ground { get; }
     public PropField Props { get; }

@@ -95,6 +95,14 @@ void fragment() {
 		rough = 0.3 + grime.g * 0.25;
 	}
 
+	// Panels bend a little between their rivets, and their edges are sunk in.
+	float bend = 1.0 - smoothstep(14.0, 60.0, length(CAMERA_POSITION_WORLD - world_pos));
+	if (bend > 0.0) {
+		float h = (grime.g * 0.010 + fine.b * 0.0016) - gap * 0.004 + rivet * 0.0012;
+		vec3 q = -VERTEX, tx = dFdx(q), ty = dFdy(q), r1 = cross(ty, NORMAL), r2 = cross(NORMAL, tx);
+		float det = dot(tx, r1);
+		NORMAL = normalize(mix(NORMAL, normalize(abs(det) * NORMAL - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)), bend * 0.8));
+	}
 	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), view = normalize(CAMERA_POSITION_WORLD - world_pos);
 	rough = clamp(rough, 0.08, 1.0);
 	gloss_color = albedo;

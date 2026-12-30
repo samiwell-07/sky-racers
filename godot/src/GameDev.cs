@@ -15,6 +15,7 @@ namespace SkyRacers;
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
 ///   --river height, --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
+///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
 /// </summary>
 public sealed partial class Game
@@ -102,6 +103,16 @@ public sealed partial class Game
         {
             Profile(dt);
             return;
+        }
+        foreach (string part in options.GetValueOrDefault("hide", "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == "clouds") post.Cover = 0;
+            else if (part == "post") post.Enabled = false;
+            else if (part == "trees") world.Trees.Visible = false;
+            else if (part == "shadows") world.Trees.ShadowsVisible = false;
+            else if (part == "ground") world.Terrain.Visible = false;
+            else if (part == "runway") world.RunwayVisible = false;
+            else if (part == "beams") post.Beams = 0;
         }
         double before = flown;
         flown += dt;

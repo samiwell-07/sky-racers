@@ -56,13 +56,15 @@ vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, ino
 	return total * weight;
 }
 void fragment() {
+	// Edge smoothing can read values from just outside a triangle: keep them in range.
+	vec4 info = clamp(COLOR, 0.0, 1.0);
 	vec3 n = normalize(world_normal);
 	vec3 dx = dFdx(world_pos), dy = dFdy(world_pos);
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
 	vec4 big = texture(noise_map, world_pos.xz / 2600.0), mid = texture(noise_map, world_pos.xz / 410.0);
 	float patches = big.r * 0.6 + mid.g * 0.4;
 	float slope = 1.0 - n.y;
-	float hollow = 0.5 - COLOR.b;
+	float hollow = 0.5 - info.b;
 
 	// Far away, larger photos hide the repetition.
 	float far = smoothstep(500.0, 2600.0, dist);
@@ -72,8 +74,8 @@ void fragment() {
 	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
 	float snow = smoothstep(snow_line - 40.0, snow_line + 130.0, world_pos.y + (patches - 0.5) * 240.0 + hollow * 380.0);
 	snow *= 1.0 - smoothstep(0.34, 0.58, slope - hollow * 0.25);
-	float sand = clamp(COLOR.g, 0.0, 1.0);
-	float paved = clamp(COLOR.r, 0.0, 1.0);
+	float sand = clamp(info.g, 0.0, 1.0);
+	float paved = clamp(info.r, 0.0, 1.0);
 
 	vec3 bump = vec3(0.0);
 	vec4 col = vec4(0.0);
@@ -90,7 +92,7 @@ void fragment() {
 		// The photos are greener than grass seen from a jet.
 		col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 1.0, 0.86), 0.36);
 		// Damp, darker ground beside water.
-		col.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.12, COLOR.a));
+		col.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.12, info.a));
 	}
 	float stone = steep * (1.0 - snow) * (1.0 - paved);
 	if (stone > 0.01) {
@@ -116,7 +118,7 @@ void fragment() {
 	float beach = sand * (1.0 - steep) * (1.0 - snow) * (1.0 - paved);
 	if (beach > 0.01) {
 		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 5.0, zoom / 16.0, bump, beach);
-		col += s * vec4(vec3(1.05, 1.0, 0.9) * mix(0.55, 1.1, smoothstep(0.02, 0.09, COLOR.a)), 1.0);
+		col += s * vec4(vec3(1.05, 1.0, 0.9) * mix(0.55, 1.1, smoothstep(0.02, 0.09, info.a)), 1.0);
 	}
 	if (paved > 0.01) {
 		col += flat_layer(world_pos.xz, dx.xz, dy.xz, 6.0, 1.0 / 11.0, bump, paved) * vec4(vec3(0.72), 1.0);
@@ -127,7 +129,7 @@ void fragment() {
 	n = normalize(n + bump * mix(0.95, 0.35, smoothstep(300.0, 2500.0, dist)));
 	float lit = sun_visible(world_pos);
 
-	float open = clamp(0.35 + COLOR.b * 1.1, 0.0, 1.0);
+	float open = clamp(0.35 + info.b * 1.1, 0.0, 1.0);
 	// Sunlit ground lights up what is around it, also across a valley.
 	vec3 bounce = sun_light * (max(sun_dir.y, 0.0) * 0.09 * lit + 0.022);
 	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5) + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit;

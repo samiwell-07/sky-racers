@@ -418,7 +418,7 @@ public sealed partial class Game : Node3D
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
         }
-        stirred.Refresh(respawn > 0 ? null : jet.Position, agl, t.Speed, wheels.Grounded);
+        stirred.Refresh(respawn > 0 ? null : jet.Position, data.Heading, agl, t.Speed, wheels.Grounded);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
