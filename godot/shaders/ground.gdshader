@@ -1,0 +1,133 @@
+shader_type spatial;
+render_mode ambient_light_disabled, diffuse_lambert, specular_disabled;
+
+#include "air.gdshaderinc"
+
+// Layers: 0 grass, 1 green, 2 rock, 3 cliff, 4 snow, 5 sand, 6 asphalt, 7 forest floor.
+uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray ground_detail : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
+uniform float snow_line = 620.0;
+
+varying vec3 world_pos;
+varying vec3 world_normal;
+varying float lit;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = NORMAL;
+}
+
+// One layer seen from above; `bump` is added to the normal. Dividing by a very blurred copy removes
+// the photo's own light and dark patches, which would show up as a grid.
+vec4 flat_layer(vec2 p, vec2 dx, vec2 dy, float layer, float scale, inout vec3 bump, float weight) {
+	vec4 c = textureGrad(ground_color, vec3(p * scale, layer), dx * scale, dy * scale);
+	vec4 d = textureGrad(ground_detail, vec3(p * scale, layer), dx * scale, dy * scale);
+	vec3 local = textureLod(ground_color, vec3(p * scale, layer), 6.5).rgb, average = textureLod(ground_color, vec3(0.5, 0.5, layer), 10.0).rgb;
+	c.rgb *= mix(vec3(1.0), average / max(local, vec3(0.01)), 0.85);
+	bump += vec3(d.x - 0.5, 0.0, 0.5 - d.y) * 2.0 * weight;
+	return vec4(c.rgb * mix(0.55, 1.0, d.w), c.a) * weight;
+}
+
+// A layer projected from the sides, so cliffs are not stretched.
+vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, inout vec3 bump, float weight) {
+	vec2 w = pow(abs(n.xz), vec2(5.0));
+	float side = w.x / (w.x + w.y + 1e-5);
+	vec4 total = vec4(0.0);
+	if (side > 0.02) {
+		vec4 c = textureGrad(ground_color, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
+		vec4 d = textureGrad(ground_detail, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
+		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * side;
+		bump += vec3(0.0, d.y - 0.5, d.x - 0.5) * 2.0 * weight * side;
+	}
+	if (side < 0.98) {
+		vec4 c = textureGrad(ground_color, vec3(p.x * scale, -p.y * scale, layer), dx.xy * scale, dy.xy * scale);
+		vec4 d = textureGrad(ground_detail, vec3(p.x * scale, -p.y * scale, layer), dx.xy * scale, dy.xy * scale);
+		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * (1.0 - side);
+		bump += vec3(d.x - 0.5, d.y - 0.5, 0.0) * 2.0 * weight * (1.0 - side);
+	}
+	return total * weight;
+}
+
+void fragment() {
+	vec3 n = normalize(world_normal);
+	vec3 dx = dFdx(world_pos), dy = dFdy(world_pos);
+	float dist = length(world_pos - CAMERA_POSITION_WORLD);
+	vec4 big = texture(noise_map, world_pos.xz / 2600.0), mid = texture(noise_map, world_pos.xz / 410.0);
+	float patches = big.r * 0.6 + mid.g * 0.4;
+	float slope = 1.0 - n.y;
+	float hollow = 0.5 - COLOR.b;
+
+	// Far away, larger photos hide the repetition.
+	float far = smoothstep(500.0, 2600.0, dist);
+	float zoom = mix(1.0, 0.27, step(0.5, far + (mid.b - 0.5) * 0.6));
+
+	float steep = smoothstep(0.2, 0.36, slope + (mid.r - 0.5) * 0.16 + (big.g - 0.5) * 0.06);
+	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
+	float snow = smoothstep(snow_line - 40.0, snow_line + 130.0, world_pos.y + (patches - 0.5) * 240.0 + hollow * 380.0);
+	snow *= 1.0 - smoothstep(0.34, 0.58, slope - hollow * 0.25);
+	float sand = clamp(COLOR.g, 0.0, 1.0);
+	float paved = clamp(COLOR.r, 0.0, 1.0);
+
+	vec3 bump = vec3(0.0);
+	vec4 col = vec4(0.0);
+	float soft = (1.0 - steep) * (1.0 - snow) * (1.0 - sand) * (1.0 - paved);
+	if (soft > 0.01) {
+		float green = smoothstep(0.38, 0.6, patches + (mid.a - 0.5) * 0.4);
+		float high = smoothstep(180.0, 480.0, world_pos.y);
+		if (green < 0.98) {
+			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 0.0, zoom / 34.0, bump, soft * (1.0 - green)) * vec4(mix(vec3(0.92, 1.02, 0.95), vec3(0.98, 0.9, 0.86), high), 1.0);
+		}
+		if (green > 0.02) {
+			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 1.0, zoom / 46.0, bump, soft * green) * vec4(mix(vec3(1.12, 1.2, 1.05), vec3(1.15, 0.98, 0.85), high), 1.0);
+		}
+		// Damp, darker ground beside water.
+		col.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.12, COLOR.a));
+	}
+	float stone = steep * (1.0 - snow) * (1.0 - paved);
+	if (stone > 0.01) {
+		// Mossy cliffs low down, bare grey rock higher up.
+		float bare = clamp(smoothstep(140.0, 460.0, world_pos.y + (patches - 0.5) * 300.0) + smoothstep(0.5, 0.75, slope), 0.0, 1.0);
+		if (bare < 0.98) {
+			col += steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare)) * vec4(0.95, 0.95, 1.0, 1.0);
+		}
+		if (bare > 0.02) {
+			vec4 r = steep_layer(world_pos, dx, dy, n, 2.0, zoom / 62.0, bump, stone * bare);
+			float grey = dot(r.rgb, vec3(0.35, 0.45, 0.2));
+			vec3 tint = mix(vec3(0.88, 0.94, 1.02), vec3(1.05, 0.98, 0.9), mid.g);
+			// Faint layers in the rock.
+			float band = texture(noise_map, vec2(world_pos.y / 95.0 + mid.r * 0.25, big.b * 0.2)).r;
+			col += vec4(mix(r.rgb, vec3(grey) * tint, 0.72) * mix(0.72, 1.18, band), r.a);
+		}
+	}
+	if (snow > 0.01) {
+		float weight = snow * (1.0 - paved);
+		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 4.0, zoom / 80.0, bump, weight);
+		col += vec4(mix(s.rgb, vec3(0.86, 0.9, 0.96) * weight, 0.78), s.a);
+	}
+	float beach = sand * (1.0 - steep) * (1.0 - snow) * (1.0 - paved);
+	if (beach > 0.01) {
+		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 5.0, zoom / 16.0, bump, beach);
+		col += s * vec4(vec3(1.05, 1.0, 0.9) * mix(0.55, 1.1, smoothstep(0.02, 0.09, COLOR.a)), 1.0);
+	}
+	if (paved > 0.01) {
+		col += flat_layer(world_pos.xz, dx.xz, dy.xz, 6.0, 1.0 / 11.0, bump, paved) * vec4(vec3(0.72), 1.0);
+	}
+	vec3 albedo = col.rgb * mix(0.82, 1.16, big.a) * mix(0.9, 1.1, mid.r);
+
+	// The photos' bumps fade out before they turn into noise.
+	n = normalize(n + bump * mix(0.95, 0.35, smoothstep(300.0, 2500.0, dist)));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	lit = sun_visible(world_pos);
+
+	float open = clamp(0.35 + COLOR.b * 1.1, 0.0, 1.0);
+	vec3 bounce = sun_light * max(sun_dir.y, 0.0) * 0.09 * lit;
+	ALBEDO = albedo;
+	ROUGHNESS = 1.0;
+	EMISSION = albedo * (sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5));
+	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
+}
+
+void light() {
+	DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR * lit / PI;
+}

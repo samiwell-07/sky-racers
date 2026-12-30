@@ -1,0 +1,106 @@
+using System;
+using System.Linq;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+/// <summary>A whole world on screen: ground, water, props, air and runway, and the data to fly in it.</summary>
+public sealed partial class WorldView : Node3D
+{
+    private readonly WorldBuilder builder;
+    private readonly ShaderMaterial water, leaves;
+    private double time;
+
+    public WorldView(WorldSpec spec)
+    {
+        Name = $"World-{spec.Key}";
+        World = GameWorlds.Create(spec);
+        Ground = new HeightField(World);
+        Props = new PropField(World);
+        Collision = new CollisionSystem(Ground, Props);
+        builder = new WorldBuilder(spec, Math.Max(2, System.Environment.ProcessorCount - 3));
+        Air = new AirView(builder);
+        AddChild(Air);
+        Texture photos = GD.Load<Texture>("res://assets/textures/ground_color.webp");
+        var ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
+        ground.SetShaderParameter("ground_color", photos);
+        ground.SetShaderParameter("ground_detail", GD.Load<Texture>("res://assets/textures/ground_detail.webp"));
+        ground.SetShaderParameter("noise_map", Noise.Texture);
+        water = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
+        water.SetShaderParameter("wave_map", Noise.Waves);
+        Terrain = new TerrainView(builder, Air.Register(ground), Air.Register(water));
+        AddChild(Terrain);
+        Trees = new PropView(builder, World, Props, Air, photos);
+        leaves = Trees.Leaves;
+        AddChild(Trees);
+        AddChild(Runway());
+    }
+
+    public IWorld World { get; }
+    public HeightField Ground { get; }
+    public PropField Props { get; }
+    public CollisionSystem Collision { get; }
+    public AirView Air { get; }
+    public TerrainView Terrain { get; }
+    public PropView Trees { get; }
+    /// <summary>True when everything near the camera is drawn.</summary>
+    public bool Settled => Terrain.Complete && Trees.Complete && builder.Pending == 0;
+    public int Pending => builder.Pending;
+
+    public void Refresh(Vector3 eye, double wind, double dt)
+    {
+        time = (time + dt) % 3600;
+        water.SetShaderParameter("now", (float)time);
+        water.SetShaderParameter("wave_strength", (float)(0.45 + Math.Min(1, wind / 16) * 0.85));
+        leaves.SetShaderParameter("now", (float)time);
+        Terrain.Refresh(eye);
+        Trees.Refresh(eye);
+        Air.Follow(eye);
+    }
+
+    /// <summary>Painted markings; the asphalt itself is part of the ground.</summary>
+    private Node3D Runway()
+    {
+        RunwayRect r = World.Airfield;
+        var w = new MeshWriter();
+        var white = new Color(0.62f, 0.62f, 0.6f);
+        void Stripe(double x, double z, double width, double length)
+        {
+            Vector3 P(double dx, double dz) => new((float)(x + dx * width / 2), 0, (float)(z + dz * length / 2));
+            w.Quad(P(-1, -1), P(1, -1), P(1, 1), P(-1, 1), white, new Vector3((float)x, -1, (float)z));
+        }
+        double half = r.HalfLength;
+        foreach (int side in new[] { -1, 1 })
+        {
+            Stripe(side * (r.HalfWidth - 1.5), 0, 0.9, half * 2 - 20);
+            for (int k = 0; k < 8; k++) foreach (int end in new[] { -1, 1 }) Stripe(side * (3.2 + k * 2.6), end * (half - 32), 1.7, 36);
+            foreach (int end in new[] { -1, 1 }) Stripe(side * 9, end * (half - 330), 6, 50);
+        }
+        for (double z = -half + 90; z < half - 80; z += 60) Stripe(0, z, 0.9, 32);
+        var material = Air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/solid.gdshader") });
+        material.SetShaderParameter("photo_strength", 0f);
+        var node = new Node3D { Position = new Vector3((float)r.X, (float)r.Height + 0.06f, (float)r.Z) };
+        node.AddChild(new MeshInstance3D { Mesh = w.Build(material), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        // Edge lights: white along the sides, green and red at the ends.
+        var lamps = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new SphereMesh { Radius = 0.28f, Height = 0.5f, RadialSegments = 6, Rings = 3 } };
+        int rows = (int)(half * 2 / 60) + 1;
+        lamps.InstanceCount = rows * 2 + 24;
+        int at = 0;
+        void Light(double x, double z, Color c)
+        {
+            lamps.SetInstanceTransform(at, new Transform3D(Basis.Identity, new Vector3((float)x, 0.25f, (float)z)));
+            lamps.SetInstanceColor(at++, c);
+        }
+        for (int i = 0; i < rows; i++) foreach (int side in new[] { -1, 1 }) Light(side * (r.HalfWidth + 1.5), -half + i * 60, new Color(1, 0.86f, 0.6f));
+        for (int i = 0; i < 12; i++)
+        {
+            Light((i - 5.5) * 4, half + 3, new Color(0.2f, 1, 0.35f));
+            Light((i - 5.5) * 4, -half - 3, new Color(1, 0.15f, 0.1f));
+        }
+        node.AddChild(new MultiMeshInstance3D { Multimesh = lamps, MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, AlbedoColor = new Color(2.2f, 2.2f, 2.2f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        return node;
+    }
+
+    public override void _ExitTree() => builder.Dispose();
+}

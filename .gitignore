@@ -5,3 +5,10 @@ dist
 .env.*
 .DS_Store
 Thumbs.db
+
+# Godot and C# build output
+.godot/
+bin/
+obj/
+/export/
+*.user

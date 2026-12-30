@@ -1,0 +1,128 @@
+using System;
+using System.Threading.Tasks;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+/// <summary>Volumetric clouds, motion blur and the final look, in one pass over the finished picture.</summary>
+public sealed partial class PostView : Node3D
+{
+    private readonly AirView air;
+    private readonly Camera3D camera;
+    private readonly ShaderMaterial post, clouds;
+    private readonly SubViewport cloudPort;
+    private readonly ColorRect cloudRect;
+    private readonly MeshInstance3D quad;
+    private Vector2 drift;
+    private Projection lastView;
+    private bool cut = true;
+
+    public PostView(AirView air, Camera3D camera)
+    {
+        this.air = air;
+        this.camera = camera;
+        Name = "Post";
+        clouds = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/clouds.gdshader") };
+        clouds.SetShaderParameter("noise_map", Noise.Texture);
+        clouds.SetShaderParameter("puff_map", Puffs());
+        cloudPort = new SubViewport { Disable3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Size = new Vector2I(480, 270) };
+        cloudRect = new ColorRect { Material = clouds };
+        cloudPort.AddChild(cloudRect);
+        AddChild(cloudPort);
+
+        post = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/post.gdshader"), RenderPriority = -100 };
+        post.SetShaderParameter("cloud_view", cloudPort.GetTexture());
+        air.Register(post);
+        quad = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2), FlipFaces = true }, MaterialOverride = post, ExtraCullMargin = 16384, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        camera.AddChild(quad);
+        quad.Position = new Vector3(0, 0, -1);
+    }
+
+    public float Cover { get; set; } = 0.45f;
+    public bool MotionBlur { get; set; } = true;
+    /// <summary>Everything nearer than this stays sharp.</summary>
+    public float SharpDistance { get; set; } = 40;
+    public float Blackout { get; set; }
+    public float Redout { get; set; }
+    /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
+    public (int Height, int Steps) CloudDetail { get; set; } = (270, 26);
+
+    /// <summary>Call when the camera jumps, so that one frame is not smeared.</summary>
+    public void Cut() => cut = true;
+
+    /// <summary>Call after the camera has moved for this frame.</summary>
+    public void Refresh(Vector3 wind, double dt)
+    {
+        drift -= new Vector2(wind.X, wind.Z) * (float)dt * 1.5f;
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        float aspect = size.X / Math.Max(1, size.Y), half = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
+        var small = new Vector2I(Math.Max(16, (int)(CloudDetail.Height * aspect)), CloudDetail.Height);
+        if (cloudPort.Size != small) cloudPort.Size = small;
+        cloudRect.Size = small;
+        cloudPort.RenderTargetUpdateMode = Cover > 0.01f ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Once;
+        clouds.SetShaderParameter("eye", camera.GlobalPosition);
+        clouds.SetShaderParameter("facing", camera.GlobalBasis.Orthonormalized());
+        clouds.SetShaderParameter("spread", new Vector2(half * aspect, half));
+        clouds.SetShaderParameter("sun_dir", air.SunDirection);
+        clouds.SetShaderParameter("cover", Cover);
+        clouds.SetShaderParameter("drift", drift);
+        clouds.SetShaderParameter("steps", CloudDetail.Steps);
+        air.SetClouds(Cover, drift);
+
+        Projection view = camera.GetCameraProjection() * new Projection(camera.GetCameraTransform().AffineInverse());
+        post.SetShaderParameter("last_view", cut ? view : lastView);
+        // The same blur at any frame rate: as long as a shutter open for 1/110 s.
+        post.SetShaderParameter("blur", MotionBlur && dt > 0 ? (float)Math.Min(0.8, 1 / 110.0 / dt) : 0f);
+        post.SetShaderParameter("sharp_distance", SharpDistance);
+        post.SetShaderParameter("blackout", Blackout);
+        post.SetShaderParameter("redout", Redout);
+        lastView = view;
+        cut = false;
+    }
+
+    /// <summary>A repeating block of round cloud shapes.</summary>
+    private static ImageTexture3D Puffs()
+    {
+        const int size = 48;
+        var values = new float[size * size * size];
+        (int Cells, float Weight)[] octaves = { (4, 0.55f), (8, 0.28f), (16, 0.17f) };
+        foreach (var (cells, weight) in octaves)
+        {
+            var rand = Rng.Mulberry32((uint)(500 + cells));
+            var points = new Vector3[cells * cells * cells];
+            for (int i = 0; i < points.Length; i++) points[i] = new Vector3((float)rand(), (float)rand(), (float)rand());
+            Parallel.For(0, size, z =>
+            {
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        Vector3 p = new Vector3(x, y, z) * cells / size;
+                        int cx = (int)p.X, cy = (int)p.Y, cz = (int)p.Z;
+                        float near = 9;
+                        for (int k = 0; k < 27; k++)
+                        {
+                            int ix = cx + k % 3 - 1, iy = cy + k / 3 % 3 - 1, iz = cz + k / 9 - 1;
+                            Vector3 q = points[((iz + cells) % cells * cells + (iy + cells) % cells) * cells + (ix + cells) % cells] + new Vector3(ix, iy, iz);
+                            near = Math.Min(near, p.DistanceSquaredTo(q));
+                        }
+                        values[(z * size + y) * size + x] += (1 - Math.Min(1, Mathf.Sqrt(near))) * weight;
+                    }
+                }
+            });
+        }
+        float lo = float.MaxValue, hi = float.MinValue;
+        foreach (float v in values) (lo, hi) = (Math.Min(lo, v), Math.Max(hi, v));
+        var images = new Godot.Collections.Array<Image>();
+        for (int z = 0; z < size; z++)
+        {
+            var bytes = new byte[size * size];
+            for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)(255 * (values[z * size * size + i] - lo) / (hi - lo));
+            images.Add(Image.CreateFromData(size, size, false, Image.Format.R8, bytes));
+        }
+        var texture = new ImageTexture3D();
+        texture.Create(Image.Format.R8, size, size, size, false, images);
+        return texture;
+    }
+}

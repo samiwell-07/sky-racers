@@ -152,6 +152,9 @@ docs/FUTURE_IDEAS.md   idea list and what was built
 
 ## Improvement backlog
 
+**Before you start any work, claim it in [Features and fixes](docs/FEATURES_AND_FIXES.md).** That list
+shows who is doing what, including the move to Godot.
+
 See [the selected feature backlog](docs/GAME_BACKLOG.md) for daily challenges, exploration missions,
 weather trials, new landmarks, dynamic weather, and selectable units.
 

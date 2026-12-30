@@ -1,0 +1,397 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+/// <summary>
+/// Sun, sky, haze and mountain shadows for the current time of day. Every shader that includes
+/// air.gdshaderinc gets its values from here, so sky, haze, water and ground always agree.
+/// </summary>
+public sealed partial class AirView : Node3D
+{
+    private const int ShadeCells = 384;
+    private const double ShadeWidth = 23000, ShadeMove = 2500;
+
+    private readonly List<ShaderMaterial> materials = new();
+    private readonly ShaderMaterial skyMaterial;
+    private readonly DirectionalLight3D sun;
+    private readonly Texture2D placeholder = ImageTexture.CreateFromImage(Image.CreateEmpty(1, 1, false, Image.Format.Rgbah));
+    private Texture2D? airTable, shadeMap;
+    private Vector3 shadeArea, sunLight = Vector3.One, skyLight = Vector3.One;
+    private WorldBuilder builder;
+    private float[]? ground;
+    private double groundX, groundZ, askedX = double.NaN, askedZ;
+    private int request;
+
+    public AirView(WorldBuilder builder)
+    {
+        this.builder = builder;
+        Name = "Air";
+        skyMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/sky.gdshader") };
+        skyMaterial.SetShaderParameter("noise_map", Noise.Texture);
+        Environment = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Sky,
+            Sky = new Sky { SkyMaterial = skyMaterial, RadianceSize = Sky.RadianceSizeEnum.Size128, ProcessMode = Sky.ProcessModeEnum.Incremental },
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
+            // Glow also makes this renderer keep real brightness until the very end.
+            GlowEnabled = true,
+            GlowIntensity = 0.55f,
+            GlowStrength = 1.05f,
+            GlowBloom = 0.02f,
+            GlowHdrThreshold = 1.25f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
+            TonemapMode = Godot.Environment.ToneMapper.Agx,
+            TonemapExposure = 2.1f,
+        };
+        AddChild(new WorldEnvironment { Environment = Environment });
+        sun = new DirectionalLight3D
+        {
+            ShadowEnabled = true,
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
+            DirectionalShadowMaxDistance = 160,
+            ShadowBias = 0.05f,
+            ShadowNormalBias = 1.2f,
+        };
+        AddChild(sun);
+        Register(skyMaterial);
+    }
+
+    public Godot.Environment Environment { get; }
+    /// <summary>Unit direction toward the sun.</summary>
+    public Vector3 SunDirection { get; private set; } = Vector3.Up;
+    public Vector3 SunLight => sunLight;
+    public Vector3 SkyLight => skyLight;
+    public DirectionalLight3D Sun => sun;
+    /// <summary>0 by day, 1 in the dark.</summary>
+    public float Night { get; private set; }
+
+    /// <summary>Keeps a material that includes air.gdshaderinc up to date.</summary>
+    public ShaderMaterial Register(ShaderMaterial m)
+    {
+        materials.Add(m);
+        Apply(m);
+        return m;
+    }
+
+    public void Unregister(ShaderMaterial m) => materials.Remove(m);
+
+    private void Apply(ShaderMaterial m)
+    {
+        m.SetShaderParameter("air_table", airTable ?? placeholder);
+        m.SetShaderParameter("shade_map", shadeMap ?? placeholder);
+        m.SetShaderParameter("shade_area", shadeArea);
+        m.SetShaderParameter("sun_dir", SunDirection);
+        m.SetShaderParameter("sun_light", sunLight);
+        m.SetShaderParameter("sky_light", skyLight);
+        m.SetShaderParameter("haze_density", 0.000075f * haze);
+        m.SetShaderParameter("cloud_map", Noise.Texture);
+        m.SetShaderParameter("cloud_cover", cloudCover);
+    }
+
+    private float haze = 1, cloudCover;
+
+    /// <summary>Moves the clouds' shadows along with the clouds.</summary>
+    public void SetClouds(float cover, Vector2 drift)
+    {
+        if (Math.Abs(cover - cloudCover) > 0.001f)
+        {
+            cloudCover = cover;
+            foreach (ShaderMaterial m in materials) m.SetShaderParameter("cloud_cover", cover);
+        }
+        foreach (ShaderMaterial m in materials) m.SetShaderParameter("cloud_drift", drift);
+    }
+
+    /// <summary>Hour 0-24: sunrise about 6, sunset about 18. The sun moves from east (+X) to west (-X).</summary>
+    public void SetTime(double hour, double hazeLevel = 1)
+    {
+        haze = (float)hazeLevel;
+        double angle = (hour - 6) / 12 * Math.PI;
+        double elevation = Math.Asin(Math.Clamp(Math.Sin(angle) * Math.Sin(62 * MathUtil.Deg2Rad), -1, 1));
+        var air = new Atmosphere(elevation, hazeLevel);
+        double h = Math.Cos(elevation);
+        // North of west at sunset, so the canyon and most runways (north-south) get light from the side and front.
+        Vector2 flat = new Vector2((float)Math.Cos(angle), -0.62f).Normalized();
+        SunDirection = new Vector3((float)(flat.X * h), (float)Math.Sin(elevation), (float)(flat.Y * h)).Normalized();
+        Night = (float)(1 - MathUtil.Smoothstep(-0.16, -0.02, elevation));
+
+        sunLight = new Vector3(air.Sun[0], air.Sun[1], air.Sun[2]);
+        skyLight = new Vector3(air.Ambient[0], air.Ambient[1], air.Ambient[2]) * 2.1f;
+        // Clouds and bright ground around make real shade less blue than a clear sky alone.
+        skyLight = skyLight.Lerp(Vector3.One * (skyLight.X * 0.3f + skyLight.Y * 0.5f + skyLight.Z * 0.2f), 0.45f);
+        // The last minutes of sun are deep red in theory; a pilot's eyes adapt to it.
+        double low = 1 - MathUtil.Smoothstep(0.0, 0.14, elevation), day = 1 - Night;
+        float strength = Math.Max(sunLight.X, 0.0001f);
+        sunLight = sunLight.Lerp(new Vector3(1, 0.42f, 0.17f) * strength, (float)(low * 0.75));
+        skyLight += new Vector3(0.10f, 0.10f, 0.15f) * (float)(low * day);
+        var table = (float[])air.Table.Clone();
+        Vector3 dark = new Vector3(0.010f, 0.016f, 0.034f) * Night;
+        for (int i = 0; i < table.Length; i += 4)
+        {
+            table[i] += dark.X;
+            table[i + 1] += dark.Y;
+            table[i + 2] += dark.Z;
+        }
+        skyLight += dark * 2.2f;
+        Vector3 toLight = SunDirection;
+        if (Night > 0.5f)
+        {
+            // Moonlight from the opposite side.
+            sunLight = new Vector3(0.10f, 0.13f, 0.20f) * Night;
+            toLight = new Vector3(-SunDirection.X, 0.55f, -SunDirection.Z).Normalized();
+            SunDirection = toLight;
+        }
+        var image = Image.CreateFromData(Atmosphere.Width, Atmosphere.Height, false, Image.Format.Rgbaf, Bytes(table));
+        image.Convert(Image.Format.Rgbah);
+        airTable = ImageTexture.CreateFromImage(image);
+
+        float power = Math.Max(sunLight.X, Math.Max(sunLight.Y, sunLight.Z));
+        sun.LightEnergy = power;
+        // Godot expects light colors in sRGB.
+        sun.LightColor = power > 0 ? new Color(sunLight.X / power, sunLight.Y / power, sunLight.Z / power).LinearToSrgb() : Colors.Black;
+        sun.Visible = power > 0.001f;
+        sun.LookAtFromPosition(toLight * 100, Vector3.Zero, Math.Abs(toLight.Y) > 0.99f ? Vector3.Right : Vector3.Up);
+        float ambient = Math.Max(skyLight.X, Math.Max(skyLight.Y, skyLight.Z));
+        Environment.AmbientLightColor = new Color(skyLight.X / ambient, skyLight.Y / ambient, skyLight.Z / ambient).LinearToSrgb();
+        Environment.AmbientLightEnergy = ambient;
+        // Like a camera: open the lens at sunset, close it at noon.
+        double light = 0.35 * Luma(sunLight) * Math.Max(0.12, toLight.Y) + Luma(skyLight);
+        Environment.TonemapExposure = (float)Math.Clamp(1.12 * Math.Pow(light, -0.62), 0.5, 4.5);
+        skyMaterial.SetShaderParameter("night", Night);
+        if (ground is not null) CastShade();
+        foreach (ShaderMaterial m in materials) Apply(m);
+    }
+
+    private static double Luma(Vector3 c) => c.X * 0.25 + c.Y * 0.6 + c.Z * 0.15;
+
+    private static byte[] Bytes(float[] values)
+    {
+        var bytes = new byte[values.Length * 4];
+        Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
+        return bytes;
+    }
+
+    /// <summary>Keeps the map of mountain shadows around the camera; its heights come from the world builder.</summary>
+    public void Follow(Vector3 eye)
+    {
+        if (Math.Abs(eye.X - askedX) < ShadeMove && Math.Abs(eye.Z - askedZ) < ShadeMove) return;
+        const double cell = ShadeWidth / ShadeCells;
+        askedX = eye.X;
+        askedZ = eye.Z;
+        double x0 = Math.Floor((eye.X - ShadeWidth / 2) / cell) * cell, z0 = Math.Floor((eye.Z - ShadeWidth / 2) / cell) * cell;
+        var heights = new float[ShadeCells * ShadeCells];
+        int id = ++request, rows = 16, left = ShadeCells / rows;
+        for (int part = 0; part < ShadeCells / rows; part++)
+        {
+            int from = part * rows;
+            // After the nearest ground, before the far tiles.
+            builder.Add(2500 + part, (world, _) =>
+            {
+                for (int j = from; j < from + rows; j++)
+                {
+                    for (int i = 0; i < ShadeCells; i++)
+                    {
+                        double x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell;
+                        heights[j * ShadeCells + i] = (float)Math.Max(world.HeightAt(x, z), world.WaterLevelAt(x, z));
+                    }
+                }
+                if (System.Threading.Interlocked.Decrement(ref left) == 0) Callable.From(() => Received(id, heights, x0, z0)).CallDeferred();
+            });
+        }
+    }
+
+    private void Received(int id, float[] heights, double x0, double z0)
+    {
+        if (id != request) return;
+        ground = heights;
+        groundX = x0;
+        groundZ = z0;
+        CastShade();
+        foreach (ShaderMaterial m in materials) Apply(m);
+    }
+
+    /// <summary>For each point, the height at which the sun clears every mountain in its way.</summary>
+    private void CastShade()
+    {
+        const int n = ShadeCells;
+        const double cell = ShadeWidth / n;
+        float[] h = ground!;
+        double flat = Math.Sqrt(SunDirection.X * SunDirection.X + SunDirection.Z * SunDirection.Z);
+        var limit = new float[n * n];
+        Array.Fill(limit, -1000f);
+        if (flat > 0.001)
+        {
+            // One step toward the sun crosses exactly one row or column, so a single sweep is enough.
+            double ux = SunDirection.X / flat, uz = SunDirection.Z / flat, major = Math.Max(Math.Abs(ux), Math.Abs(uz));
+            ux /= major;
+            uz /= major;
+            double fall = Math.Max(SunDirection.Y, 0.01) / flat * cell / major;
+            bool byRow = Math.Abs(uz) >= Math.Abs(ux);
+            int dir = (byRow ? uz : ux) > 0 ? -1 : 1, start = dir < 0 ? n - 2 : 1;
+            for (int a = start; a >= 0 && a < n; a += dir)
+            {
+                for (int b = 0; b < n; b++)
+                {
+                    double s = b + (byRow ? ux : uz);
+                    int s0 = (int)Math.Floor(s);
+                    if (s0 < 0 || s0 + 1 >= n) continue;
+                    float f = (float)(s - s0);
+                    int q0 = byRow ? (a - dir) * n + s0 : s0 * n + a - dir, q1 = byRow ? q0 + 1 : q0 + n;
+                    float top0 = Math.Max(h[q0], limit[q0]), top1 = Math.Max(h[q1], limit[q1]);
+                    limit[byRow ? a * n + b : b * n + a] = (float)(top0 + (top1 - top0) * f - fall);
+                }
+            }
+        }
+        var data = new float[n * n * 2];
+        for (int i = 0; i < h.Length; i++)
+        {
+            data[i * 2] = h[i];
+            data[i * 2 + 1] = limit[i];
+        }
+        var image = Image.CreateFromData(n, n, false, Image.Format.Rgf, Bytes(data));
+        // Half floats can be smoothed on every graphics chip.
+        image.Convert(Image.Format.Rgh);
+        shadeMap = ImageTexture.CreateFromImage(image);
+        shadeArea = new Vector3((float)groundX, (float)groundZ, (float)ShadeWidth);
+    }
+
+    /// <summary>1 in sunlight, 0 behind a mountain: for objects lit by Godot's own materials.</summary>
+    public float SunVisible(Vector3 p)
+    {
+        if (ground is null) return 1;
+        // Same test as the shader, by walking toward the sun over the height map.
+        const double cell = ShadeWidth / ShadeCells;
+        double clear = 40;
+        for (double d = 60; d < 9000; d *= 1.25)
+        {
+            Vector3 q = p + SunDirection * (float)d;
+            int i = (int)((q.X - groundX) / cell), j = (int)((q.Z - groundZ) / cell);
+            if (i < 0 || j < 0 || i >= ShadeCells || j >= ShadeCells) break;
+            clear = Math.Min(clear, q.Y - ground[j * ShadeCells + i] + 10);
+        }
+        return (float)MathUtil.Smoothstep(-15, 15, clear);
+    }
+
+    /// <summary>Points at another world's builder and forgets the old mountains.</summary>
+    public void Reset(WorldBuilder next)
+    {
+        builder = next;
+        request++;
+        ground = null;
+        askedX = double.NaN;
+        shadeArea = Vector3.Zero;
+        foreach (ShaderMaterial m in materials) Apply(m);
+    }
+}
+
+/// <summary>Seamless noise and wave textures shared by the shaders, made once at startup.</summary>
+public static class Noise
+{
+    private static ImageTexture? noise, waves;
+
+    /// <summary>Four different cloudy patterns, one per channel, each covering the full 0..1 range.</summary>
+    public static ImageTexture Texture => noise ??= MakeNoise(256);
+
+    /// <summary>Sea waves: RG = slope, B = height, A = fine noise.</summary>
+    public static ImageTexture Waves => waves ??= MakeWaves(256);
+
+    private static ImageTexture Finish(int size, byte[] data)
+    {
+        var image = Image.CreateFromData(size, size, false, Image.Format.Rgba8, data);
+        image.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    /// <summary>Repeating value noise with several octaves, stretched to 0..1.</summary>
+    internal static float[] Tileable(int size, int cells, int octaves, uint seed)
+    {
+        var result = new float[size * size];
+        float amp = 1;
+        for (int o = 0; o < octaves; o++, cells *= 2, amp *= 0.52f)
+        {
+            var rand = Rng.Mulberry32(seed + (uint)o * 101);
+            var grid = new float[cells * cells];
+            for (int i = 0; i < grid.Length; i++) grid[i] = (float)rand();
+            for (int y = 0; y < size; y++)
+            {
+                double gy = y * cells / (double)size;
+                int y0 = (int)gy % cells, y1 = (y0 + 1) % cells;
+                float ty = (float)SettlementMath.Smooth01(gy - Math.Floor(gy));
+                for (int x = 0; x < size; x++)
+                {
+                    double gx = x * cells / (double)size;
+                    int x0 = (int)gx % cells, x1 = (x0 + 1) % cells;
+                    float tx = (float)SettlementMath.Smooth01(gx - Math.Floor(gx));
+                    float a = Mathf.Lerp(grid[y0 * cells + x0], grid[y0 * cells + x1], tx), b = Mathf.Lerp(grid[y1 * cells + x0], grid[y1 * cells + x1], tx);
+                    result[y * size + x] += Mathf.Lerp(a, b, ty) * amp;
+                }
+            }
+        }
+        float lo = float.MaxValue, hi = float.MinValue;
+        foreach (float v in result) (lo, hi) = (Math.Min(lo, v), Math.Max(hi, v));
+        for (int i = 0; i < result.Length; i++) result[i] = (result[i] - lo) / (hi - lo);
+        return result;
+    }
+
+    private static ImageTexture MakeNoise(int size)
+    {
+        var data = new byte[size * size * 4];
+        Parallel.For(0, 4, c =>
+        {
+            float[] v = Tileable(size, c == 3 ? 3 : 5, 6, (uint)(900 + c * 37));
+            for (int i = 0; i < v.Length; i++) data[i * 4 + c] = (byte)(v[i] * 255);
+        });
+        return Finish(size, data);
+    }
+
+    private static ImageTexture MakeWaves(int size)
+    {
+        // Many small sine waves around one wind direction, sharpened at the crests.
+        var rand = Rng.Mulberry32(4711);
+        const int count = 70;
+        var kx = new int[count];
+        var ky = new int[count];
+        var phase = new double[count];
+        var amp = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            double length = 2 + Math.Pow(rand(), 1.6) * 26, angle = 0.9 + (rand() + rand() + rand() - 1.5) * 1.5;
+            kx[i] = (int)Math.Round(Math.Cos(angle) * length);
+            ky[i] = (int)Math.Round(Math.Sin(angle) * length);
+            phase[i] = rand() * Math.PI * 2;
+            amp[i] = Math.Pow(Math.Max(1, Math.Sqrt(kx[i] * kx[i] + ky[i] * ky[i])), -1.25);
+        }
+        var height = new double[size * size];
+        Parallel.For(0, size, y =>
+        {
+            for (int x = 0; x < size; x++)
+            {
+                double h = 0;
+                for (int i = 0; i < count; i++) h += (1 - Math.Abs(Math.Sin(Math.PI * (kx[i] * x + ky[i] * y) / size + phase[i]))) * amp[i];
+                height[y * size + x] = h;
+            }
+        });
+        double lo = double.MaxValue, hi = double.MinValue;
+        foreach (double v in height) (lo, hi) = (Math.Min(lo, v), Math.Max(hi, v));
+        for (int i = 0; i < height.Length; i++) height[i] = (height[i] - lo) / (hi - lo);
+        float[] fine = Tileable(size, 24, 4, 77);
+        var data = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                double At(int dx, int dy) => height[(y + dy + size) % size * size + (x + dx + size) % size];
+                int o = (y * size + x) * 4;
+                data[o] = (byte)Math.Clamp(127.5 + (At(1, 0) - At(-1, 0)) * 900, 0, 255);
+                data[o + 1] = (byte)Math.Clamp(127.5 + (At(0, 1) - At(0, -1)) * 900, 0, 255);
+                data[o + 2] = (byte)(height[y * size + x] * 255);
+                data[o + 3] = (byte)(fine[y * size + x] * 255);
+            }
+        }
+        return Finish(size, data);
+    }
+}

@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using SkyRacers.Core;
+
+namespace SkyRacers;
+
+/// <summary>A ribbon that stays in the air behind a moving point and fades out.</summary>
+public sealed partial class Trail : MeshInstance3D
+{
+    private struct Puff
+    {
+        public Vector3 At;
+        public float Age, Strength, Length;
+    }
+
+    private readonly List<Puff> puffs = new();
+    private readonly ArrayMesh mesh = new();
+    private readonly float life, startWidth, endWidth, spacing;
+    private float length;
+
+    public Trail(Material material, float life, float startWidth, float endWidth, float spacing = 5)
+    {
+        (this.life, this.startWidth, this.endWidth, this.spacing) = (life, startWidth, endWidth, spacing);
+        Mesh = mesh;
+        MaterialOverride = material;
+        TopLevel = true;
+        ExtraCullMargin = 16384;
+        CastShadow = ShadowCastingSetting.Off;
+    }
+
+    public void Clear() => puffs.Clear();
+
+    /// <param name="head">Where the trail starts now.</param>
+    /// <param name="strength">0..1; 0 adds nothing.</param>
+    /// <param name="eye">Camera position: the ribbon faces it.</param>
+    /// <param name="dt">Seconds since the last call.</param>
+    public void Step(Vector3 head, float strength, Vector3 eye, double dt)
+    {
+        for (int i = 0; i < puffs.Count; i++)
+        {
+            Puff p = puffs[i];
+            p.Age += (float)dt;
+            puffs[i] = p;
+        }
+        while (puffs.Count > 0 && puffs[0].Age > life) puffs.RemoveAt(0);
+        float moved = puffs.Count > 0 ? puffs[^1].At.DistanceTo(head) : float.MaxValue;
+        if (moved > 400) puffs.Clear();
+        if (moved > spacing && (strength > 0.01f || (puffs.Count > 0 && puffs[^1].Strength > 0)))
+        {
+            length += Math.Min(moved, 100);
+            puffs.Add(new Puff { At = head, Strength = strength, Length = length });
+        }
+        mesh.ClearSurfaces();
+        if (puffs.Count < 2) return;
+        int n = puffs.Count + 1;
+        var pos = new Vector3[n * 2];
+        var color = new Color[n * 2];
+        var uv = new Vector2[n * 2];
+        for (int i = 0; i < n; i++)
+        {
+            Puff p = i < puffs.Count ? puffs[i] : new Puff { At = head, Strength = strength, Length = length + moved };
+            Vector3 before = i > 0 ? puffs[i - 1].At : p.At, after = i + 1 < puffs.Count ? puffs[i + 1].At : head;
+            Vector3 side = (after - before).Cross(eye - p.At).Normalized();
+            float f = p.Age / life, w = Mathf.Lerp(startWidth, endWidth, Mathf.Sqrt(f)) / 2;
+            pos[i * 2] = p.At - side * w;
+            pos[i * 2 + 1] = p.At + side * w;
+            color[i * 2] = color[i * 2 + 1] = new Color(1, 1, 1, p.Strength * (1 - f) * (1 - f));
+            uv[i * 2] = new Vector2(0, p.Length / 6);
+            uv[i * 2 + 1] = new Vector2(1, p.Length / 6);
+        }
+        var a = new Godot.Collections.Array();
+        a.Resize((int)Mesh.ArrayType.Max);
+        a[(int)Mesh.ArrayType.Vertex] = pos;
+        a[(int)Mesh.ArrayType.Color] = color;
+        a[(int)Mesh.ArrayType.TexUV] = uv;
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.TriangleStrip, a);
+    }
+}
+
+/// <summary>A flying jet as the player sees it: the model, its flames, vapor and lights.</summary>
+public sealed partial class JetView : Node3D
+{
+    private readonly ShaderMaterial flame, vapor;
+    private readonly Node3D flames = new();
+    private readonly Trail left, right;
+    private readonly List<(Sprite3D Light, bool Blinks, float Phase)> lights = new();
+    private readonly AirView air;
+    private readonly Vec3 at = new();
+    private readonly Quat turn = new();
+    private double burn, time;
+
+    public JetView(JetDefinition jet, JetLook look, AirView air, float ghost = 1)
+    {
+        this.air = air;
+        Model = JetBuilder.Build(jet, look, air, ghost);
+        AddChild(Model.Root);
+        flame = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/flame.gdshader") };
+        foreach (var (nozzle, radius) in Model.Nozzles)
+            flames.AddChild(new MeshInstance3D { Mesh = FlameMesh(radius), MaterialOverride = flame, Position = nozzle - new Vector3(0, 0, 0.25f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        Model.Root.AddChild(flames);
+        vapor = air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/vapor.gdshader") });
+        vapor.SetShaderParameter("noise_map", Noise.Texture);
+        left = new Trail(vapor, 1.1f, 0.12f, 1.3f);
+        right = new Trail(vapor, 1.1f, 0.12f, 1.3f);
+        AddChild(left);
+        AddChild(right);
+        Vector3 tip = Model.WingTip;
+        Lamp(new Vector3(-tip.X, tip.Y + 0.1f, tip.Z), new Color(1, 0.08f, 0.05f), false, 0);
+        Lamp(new Vector3(tip.X, tip.Y + 0.1f, tip.Z), new Color(0.1f, 1, 0.3f), false, 0);
+        foreach (Vector3 fin in Model.FinTips) Lamp(fin, new Color(1, 1, 1), true, fin.X);
+        if (ghost < 1) flames.Visible = false;
+    }
+
+    public JetModel Model { get; }
+    public bool LightsOn { get; set; } = true;
+    /// <summary>Hidden in the cockpit view; flames and vapor stay.</summary>
+    public bool ShowBody { get => Model.Root.Visible; set => Model.Root.Visible = value; }
+
+    private static GradientTexture2D? glow;
+
+    private void Lamp(Vector3 p, Color c, bool blinks, float phase)
+    {
+        glow ??= new GradientTexture2D
+        {
+            Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1, 0.5f),
+            Gradient = new Gradient { Offsets = new[] { 0f, 0.12f, 0.4f, 1f }, Colors = new[] { new Color(1, 1, 1), new Color(1, 1, 1, 0.8f), new Color(1, 1, 1, 0.15f), new Color(1, 1, 1, 0) } },
+        };
+        var s = new Sprite3D { Texture = glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.016f, Modulate = c * 2.5f, Position = p, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        Model.Root.AddChild(s);
+        lights.Add((s, blinks, phase));
+    }
+
+    private static ArrayMesh FlameMesh(float radius)
+    {
+        var w = new MeshWriter();
+        const int rows = 10, sides = 18;
+        Vector3 P(int i, int j, out Vector3 n)
+        {
+            float t = i / (float)rows, a = j * Mathf.Tau / sides, r = radius * (0.92f + 0.16f * Mathf.Sin(t * 3)) * (1 - t * t * 0.72f);
+            n = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0.12f).Normalized();
+            return new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, t * 7.5f);
+        }
+        for (int i = 0; i < rows; i++)
+        {
+            for (int j = 0; j < sides; j++)
+            {
+                Vector3 a = P(i, j, out Vector3 na), b = P(i, j + 1, out Vector3 nb), c = P(i + 1, j, out Vector3 nc), d = P(i + 1, j + 1, out Vector3 nd);
+                Vector2 u0 = new(0, i / (float)rows), u1 = new(0, (i + 1) / (float)rows);
+                w.Add(a, na, Colors.White, u0); w.Add(c, nc, Colors.White, u1); w.Add(b, nb, Colors.White, u0);
+                w.Add(b, nb, Colors.White, u0); w.Add(c, nc, Colors.White, u1); w.Add(d, nd, Colors.White, u1);
+            }
+        }
+        return w.Build();
+    }
+
+    public void ResetTrails()
+    {
+        left.Clear();
+        right.Clear();
+    }
+
+    /// <summary>Places the jet between the last two physics steps (alpha 0..1) and animates it.</summary>
+    public void Refresh(Aircraft jet, double alpha, Vector3 eye, double dt)
+    {
+        time += dt;
+        jet.Interpolate(alpha, at, turn);
+        Model.Root.Transform = new Transform3D(new Basis(new Quaternion((float)turn.X, (float)turn.Y, (float)turn.Z, (float)turn.W)), new Vector3((float)at.X, (float)at.Y, (float)at.Z));
+        Model.Pose(jet, dt);
+
+        FlightTelemetry t = jet.Flight.Telemetry;
+        double throttle = jet.Flight.State.Throttle, target = t.Afterburner ? 0.75 + 0.25 * (throttle - 0.85) / 0.15 : Math.Max(0, throttle - 0.6) * 0.5;
+        burn += (target - burn) * Math.Min(1, dt * 8);
+        flame.SetShaderParameter("power", (float)burn);
+        flame.SetShaderParameter("now", (float)(time % 100));
+        foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03;
+
+        float wet = (float)Math.Max(MathUtil.Smoothstep(3.6, 6.5, t.GLoad), MathUtil.Smoothstep(0.16, 0.26, Math.Abs(t.Aoa)) * MathUtil.Smoothstep(80, 140, t.Speed));
+        Transform3D pose = Model.Root.GlobalTransform;
+        Vector3 tip = Model.WingTip;
+        right.Step(pose * tip, wet, eye, dt);
+        left.Step(pose * new Vector3(-tip.X, tip.Y, tip.Z), wet, eye, dt);
+
+        foreach (var (light, blinks, phase) in lights)
+        {
+            light.Visible = LightsOn && (!blinks || (time * 1.1 + phase * 0.1) % 1 < 0.08);
+            // Lamps shrink on screen with distance, but never vanish completely.
+            light.PixelSize = 0.012f * Mathf.Clamp(light.GlobalPosition.DistanceTo(eye) / 60, 1, 14);
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        Model.Free();
+        air.Unregister(vapor);
+    }
+}

@@ -1,0 +1,88 @@
+# Features and fixes
+
+The shared work list. **Claim an item here before you write any code for it**, so two people never
+build the same thing.
+
+## How to claim
+
+1. `git pull`, then pick an item whose status is **Open** and whose "Needs" items are **Done**.
+2. In its row, set **Owner** to your name and **Status** to **Claimed**. Edit only your own row.
+3. Commit and push that one change right away. A claim nobody can see does not count.
+4. Build it on your own branch. Stay inside the item's **Area**; if you need a file in someone
+   else's area, ask them first.
+5. When its "Done when" is true, set the status to **Done**. If you stop, set it back to **Open**
+   and clear the owner.
+
+New idea or bug? Add a row with the next free number and leave it **Open**.
+
+| Status | Meaning |
+| --- | --- |
+| Open | Free to take |
+| Claimed | Someone is on it: do not start it |
+| Done | Works and was checked against "Done when" |
+| Blocked | Owner is stuck; the row says why |
+
+## 1. Move to Godot
+
+The game moves from Three.js (`src/`) to Godot 4.8 with C# (`godot/`). The web version stays as the
+reference and is not changed until G-13. Code in `godot/core/` must not use Godot, so it can be
+tested on its own.
+
+| ID | Item | Owner | Status | Needs | Area | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| G-01 | Project setup: Godot project, core code, tests, reference data exported from the web version | Copilot | Done | - | `godot/`, `godot-tests/` | The project opens, runs an empty scene, and the tests run |
+| G-02 | Worlds: noise, Classic Canyon, seeded worlds, roads and cities, prop placement | Copilot | Done | G-01 | `godot/core/World/`, `godot/core/Props/` | Heights, water and props match the web version's reference data |
+| G-03 | Flight: physics, runway handling, collision, damage, AI pilots | Copilot | Claimed | G-01 | `godot/core/Flight/`, `godot/core/Ai/` | Same controls give the same flight path as the web version |
+| G-04 | Racing: courses, course generator, progress, splits, ghosts, records | - | Open | G-02, G-03 | `godot/core/Race/` | The same seed gives the same course as the web version |
+| G-05 | Combat: gun, missiles, flares, pickups, dogfight rules | - | Open | G-03 | `godot/core/Combat/` | The web version's combat rules pass as tests |
+| G-06 | Drawing the world: terrain streaming, water, trees, buildings, bridges | Copilot | Claimed | G-02 | `godot/src/World/` | You can fly over both worlds with no holes or long stalls |
+| G-07 | Jets: five models, wraps, moving parts, flames, trails, explosions | Copilot | Claimed | G-03 | `godot/src/Jets/` | All five jets look right and every moving part works |
+| G-08 | Cameras, settings, keyboard, mouse, controller and HOTAS | Copilot | Claimed | G-03 | `godot/src/Input/`, `godot/src/Camera/` | Every action can be used and rebound; settings survive a restart |
+| G-09 | HUD, cockpit panel, radar, gate arrow | Copilot | Claimed | G-08 | `godot/src/Hud/` | Shows everything the web HUD shows |
+| G-10 | Menus, hangar, free flight, race, flight school and practice screens | Copilot | Claimed | G-04, G-07, G-08 | `godot/src/Menu/` | Every single-player mode can be started, finished and left |
+| G-11 | Sound: engine, wind, warnings, effects | - | Open | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
+| G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
+| G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
+
+## 2. Visuals
+
+From the "six prompts" reel. Built in Godot only.
+
+| ID | Item | Owner | Status | Needs | Area | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| V-01 | Erosion noise: mountains with ridges and gullies | Copilot | Claimed | G-06 | `godot/core/World/` | Mountains look eroded, collision matches what is drawn, and the Classic Canyon course is unchanged |
+| V-02 | PBR materials: rock, snow and worn metal | Copilot | Claimed | G-06, G-07 | `godot/src/World/`, `godot/src/Jets/` | Rock, snow and jet metal each react to light differently |
+| V-03 | Wave shader: a moving sea | Copilot | Claimed | G-06 | `godot/src/World/` | The sea has waves, foam and sun glitter; rivers stay calm |
+| V-04 | Atmospheric scattering: sunset and haze | Copilot | Claimed | G-06 | `godot/src/World/` | Sky and distant haze change together from noon to sunset |
+| V-05 | Volumetric clouds you can fly through | Copilot | Claimed | V-04 | `godot/src/World/` | Clouds have depth and you can enter and leave them |
+| V-06 | Motion blur and colour grading | Copilot | Claimed | G-06 | `godot/src/Effects/` | The world blurs with speed, your jet and the HUD stay sharp, and it can be turned off |
+| V-07 | First-person cockpit: detailed 3D cockpit, live instruments, gloved hands on the stick and throttle that move with the controls and reach for the gear and light switches | Copilot | Claimed | G-07, G-08 | `godot/src/Cockpit/` | Hands follow every input, instruments show live values, and the view stays smooth on the target PC |
+
+## 3. Performance
+
+Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there, it is smooth almost anywhere.
+
+| ID | Item | Owner | Status | Needs | Area | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| P-01 | View culling: do not draw what the camera cannot see (off screen, or hidden behind mountains) | Copilot | Claimed | G-06 | `godot/src/World/` | Draw counts drop when looking away, with nothing popping in when you turn fast |
+| P-02 | Frame-time test: the same flight every time, results saved to a file | - | Open | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
+| P-03 | Low, Medium and High quality levels, measured on the target PC | - | Open | P-01, P-02, V-01 to V-06 | `godot/src/` | Each level's frame rate is written down here from a P-02 run |
+
+## 4. Fixes
+
+| ID | Problem | Owner | Status | Needs | Area | Done when |
+| --- | --- | --- | --- | --- | --- | --- |
+| F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
+
+## 5. Game features
+
+Details for each are in [GAME_BACKLOG.md](GAME_BACKLOG.md). Build these after the move to Godot.
+
+| ID | Item | Owner | Status | Needs |
+| --- | --- | --- | --- | --- |
+| B-02 | Daily challenge | - | Open | G-10 |
+| B-13 | Exploration missions | - | Open | G-10, B-34 |
+| B-17 | Weather trials | - | Open | G-10 |
+| B-34 | New landmarks | - | Open | G-06 |
+| B-36 | Dynamic weather | - | Open | G-10 |
+| B-59 | Selectable units | - | Open | G-09 |

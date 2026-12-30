@@ -1,0 +1,82 @@
+shader_type spatial;
+render_mode unshaded, fog_disabled, depth_test_disabled, depth_draw_never, cull_disabled;
+
+#include "air.gdshaderinc"
+
+// Runs over the finished picture of the solid world: adds the clouds, motion blur and the final
+// look. Flames, vapor and gates are drawn after it, and the HUD after that, so they stay sharp.
+uniform sampler2D screen : hint_screen_texture, filter_linear, repeat_disable;
+uniform sampler2D depth_map : hint_depth_texture, filter_nearest, repeat_disable;
+uniform sampler2D cloud_view : filter_linear, repeat_disable;
+uniform mat4 last_view;
+// How much of the time between two frames the shutter is open.
+uniform float blur = 0.55;
+// Anything nearer than this (your own jet, the cockpit) stays sharp.
+uniform float sharp_distance = 40.0;
+uniform float vignette = 0.32;
+uniform float blackout = 0.0;
+uniform float redout = 0.0;
+uniform float saturation = 1.1;
+
+const float REACH = 26000.0;
+
+void vertex() {
+	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+}
+
+vec3 view_position(vec2 uv, mat4 inverse_projection) {
+	vec4 v = inverse_projection * vec4(vec3(uv, texture(depth_map, uv).r) * 2.0 - 1.0, 1.0);
+	return v.xyz / v.w;
+}
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec3 view = view_position(uv, INV_PROJECTION_MATRIX);
+	float dist = length(view);
+	vec3 world = (INV_VIEW_MATRIX * vec4(view, 1.0)).xyz;
+	vec3 color = textureLod(screen, uv, 0.0).rgb;
+
+	float moving = smoothstep(sharp_distance, sharp_distance * 1.6, dist);
+	if (blur > 0.0 && moving > 0.0) {
+		vec4 before = last_view * vec4(world, 1.0);
+		vec2 path = (uv - (before.xy / before.w * 0.5 + 0.5)) * blur * moving;
+		float len = length(path * VIEWPORT_SIZE);
+		path *= min(1.0, 46.0 / max(len, 0.001));
+		if (len > 1.2) {
+			float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+			float total = 1.0;
+			for (int i = 0; i < 6; i++) {
+				vec2 at = uv + path * ((float(i) + 0.5 + noise) / 6.0 - 0.5);
+				// Never smear the sharp jet into the background.
+				float d = textureLod(depth_map, at, 0.0).r;
+				float near = -(INV_PROJECTION_MATRIX * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0)).z / (INV_PROJECTION_MATRIX * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0)).w;
+				float use = step(sharp_distance, near);
+				color += textureLod(screen, at, 0.0).rgb * use;
+				total += use;
+			}
+			color /= total;
+		}
+	}
+
+	vec4 cloud = textureLod(cloud_view, uv, 0.0);
+	if (cloud.a > 0.003) {
+		float far = cloud.b * cloud.b * REACH;
+		bool sky = dist > 23000.0;
+		float front = sky ? 1.0 : smoothstep(-250.0, 350.0, dist - far);
+		vec3 dir = normalize(world - CAMERA_POSITION_WORLD), at = CAMERA_POSITION_WORLD + dir * far;
+		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95;
+		tone = mix(tone, haze_color(CAMERA_POSITION_WORLD, at), haze_amount(CAMERA_POSITION_WORLD, at));
+		color = mix(color, tone, cloud.a * front);
+	}
+
+	vec2 c = uv - 0.5;
+	color *= 1.0 - dot(c, c) * vignette * 1.6;
+	float grey = dot(color, vec3(0.25, 0.6, 0.15));
+	color = max(mix(vec3(grey), color, saturation), vec3(0.0));
+	// Warm light, slightly cool shadows.
+	color *= mix(vec3(0.95, 0.99, 1.07), vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.7, grey));
+	float edge = smoothstep(0.75, 0.1, length(c * vec2(1.15, 1.0)) / max(1.0 - blackout, 0.001) * 0.8 + blackout * 0.5);
+	color = mix(color, mix(vec3(grey), color, 0.2) * edge, blackout);
+	color = mix(color, vec3(grey * 0.8 + 0.1, 0.0, 0.0), redout * 0.75);
+	ALBEDO = color;
+}
