@@ -104,6 +104,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 | F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |
 | F-05 | Following the takeoff hints ends in a crash | Copilot | Done | G-14, V-19 | `godot/core/Flight/`, `godot/src/` | A test takes off with every jet by doing only what the hints say, with full key presses, and none crashes |
+| F-06 | Cockpit look: dark edges show too close to the front, the view returns too slowly, and it can turn all the way behind | Copilot | Claimed | V-25 | `godot/src/Input/`, `godot/src/Game.cs` | Ahead and slightly beside it the picture is plain; from the side the view is back in about 3 s; it stops at the shoulder |
 
 ## 5. Game features
 
