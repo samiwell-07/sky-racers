@@ -50,8 +50,13 @@ vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, ino
 		// The one side that faces the surface most.
 		vec3 a = abs(n);
 		vec2 q = a.y > max(a.x, a.z) ? p.xz : (a.x > a.z ? vec2(p.z, -p.y) : vec2(p.x, -p.y)), qx = a.y > max(a.x, a.z) ? dx.xz : (a.x > a.z ? dx.zy : dx.xy), qy = a.y > max(a.x, a.z) ? dy.xz : (a.x > a.z ? dy.zy : dy.xy);
-		vec4 c = textureGrad(ground_color, vec3(q * scale, layer), qx * scale, qy * scale);
-		return vec4(c.rgb * mix(0.4, 1.0, AVERAGE[int(layer)].w), c.a) * weight;
+		// The same photo twice, turned and at another size: together they never repeat in sight.
+		const mat2 TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+		vec4 c = textureGrad(ground_color, vec3(q * scale, layer), qx * scale, qy * scale), d = textureGrad(ground_color, vec3(TURN * q * scale * 0.31, layer), TURN * qx * scale * 0.31, TURN * qy * scale * 0.31);
+		c = mix(c, d, 0.5);
+		c.rgb = AVERAGE[int(layer)].rgb + (c.rgb - AVERAGE[int(layer)].rgb) * 1.35;
+		// The small shadows between stones are too fine to be seen from here, but they still make the whole darker.
+		return vec4(max(c.rgb, vec3(0.0)) * mix(0.4, 1.0, AVERAGE[int(layer)].w) * 0.78, c.a) * weight;
 	}
 	vec3 w = pow(abs(n), vec3(7.0));
 	// Sides that hardly count are left out: each one costs two lookups.
@@ -79,7 +84,10 @@ vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, ino
 		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * w.y;
 		bump += vec3(d.x - 0.5, 0.0, 0.5 - d.y) * 2.0 * weight * w.y;
 	}
-	total.rgb *= even;
+	// A second look at another size and angle hides that the photo repeats.
+	const mat2 TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	vec3 other = textureLod(ground_color, vec3(TURN * q * scale * 0.27, layer), 1.5).rgb;
+	total.rgb *= even * clamp(dot(other, vec3(0.35, 0.45, 0.2)) / dot(AVERAGE[int(layer)].rgb, vec3(0.35, 0.45, 0.2)), 0.35, 2.0);
 	return total * weight;
 }
 void fragment() {
@@ -101,7 +109,7 @@ void fragment() {
 		zoom = mix(2.3, zoom, step(0.5, smoothstep(180.0, 620.0, dist) + (mid.b - 0.5) * 0.6));
 	}
 
-	bool close = dist < 1300.0 + mid.b * 900.0;
+	bool close = dist < 700.0 + mid.b * 500.0;
 
 	float steep = smoothstep(0.23, 0.41, slope + (mid.r - 0.5) * 0.16 + (big.g - 0.5) * 0.06);
 	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
@@ -142,7 +150,7 @@ void fragment() {
 			vec4 r = steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare), close);
 			// Grey stone with moss and grass wherever roots find a hold.
 			float moss = smoothstep(0.40, 0.60, mid.r * 0.55 + mid.a * 0.25 + big.b * 0.2 + n.y * 0.12);
-			col += vec4(mix(r.rgb, vec3(dot(r.rgb, vec3(0.3, 0.55, 0.15))) * mix(vec3(1.30, 1.26, 1.18), vec3(0.98, 1.16, 0.52), moss), 0.78), r.a);
+			col += vec4(mix(r.rgb, vec3(dot(r.rgb, vec3(0.3, 0.55, 0.15))) * mix(vec3(1.12, 1.09, 1.03), vec3(0.84, 1.00, 0.46), moss), 0.78), r.a);
 		}
 		if (bare > 0.07) {
 			vec4 r = steep_layer(world_pos, dx, dy, n, 2.0, zoom / 62.0, bump, stone * bare, close);
