@@ -30,6 +30,7 @@ public sealed class Settings
     public double BlurStrength { get; set; } = 1;
     public bool Fullscreen { get; set; } = true;
     public bool Sunbeams { get; set; } = true;
+    public bool LensFlare { get; set; } = true;
     public double HudScale { get; set; } = 1;
     public bool ShowRadar { get; set; } = true;
     public double RadarRange { get; set; } = 5000;

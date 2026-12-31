@@ -110,9 +110,12 @@ public sealed partial class JetView : Node3D
         Lamp(new Vector3(tip.X, tip.Y + 0.1f, tip.Z), new Color(0.1f, 1, 0.3f), false, 0);
         foreach (Vector3 fin in Model.FinTips) Lamp(fin, new Color(1, 1, 1), true, fin.X);
         if (ghost < 1) flames.Visible = false;
+        else Model.Root.AddChild(Aura = new JetAura(Model, air));
     }
 
     public JetModel Model { get; }
+    /// <summary>Vapor, damage smoke and sparks; ghosts have none.</summary>
+    public JetAura? Aura { get; }
     public bool LightsOn { get; set; } = true;
     /// <summary>The whole jet; its trails stay in any case.</summary>
     public bool ShowBody { get => Model.Root.Visible; set => Model.Root.Visible = value; }
@@ -131,15 +134,16 @@ public sealed partial class JetView : Node3D
     }
 
     private static GradientTexture2D? glow;
-
-    private void Lamp(Vector3 p, Color c, bool blinks, float phase)
-    {
-        glow ??= new GradientTexture2D
+    /// <summary>A soft round light.</summary>
+    public static GradientTexture2D Glow => glow ??= new GradientTexture2D
         {
             Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1, 0.5f),
             Gradient = new Gradient { Offsets = new[] { 0f, 0.12f, 0.4f, 1f }, Colors = new[] { new Color(1, 1, 1), new Color(1, 1, 1, 0.8f), new Color(1, 1, 1, 0.15f), new Color(1, 1, 1, 0) } },
         };
-        var s = new Sprite3D { Texture = glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.016f, Modulate = c * 2.5f, Position = p, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+
+    private void Lamp(Vector3 p, Color c, bool blinks, float phase)
+    {
+        var s = new Sprite3D { Texture = Glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.016f, Modulate = c * 2.5f, Position = p, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         Model.Root.AddChild(s);
         lights.Add((s, blinks, phase));
     }
@@ -171,6 +175,7 @@ public sealed partial class JetView : Node3D
     {
         left.Clear();
         right.Clear();
+        Aura?.Clear();
     }
 
     /// <summary>Places the jet between the last two physics steps (alpha 0..1) and animates it.</summary>
@@ -189,6 +194,7 @@ public sealed partial class JetView : Node3D
         foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03;
 
         float wet = (float)Math.Max(MathUtil.Smoothstep(3.6, 6.5, t.GLoad), MathUtil.Smoothstep(0.16, 0.26, Math.Abs(t.Aoa)) * MathUtil.Smoothstep(80, 140, t.Speed));
+        if (dt > 0) Aura?.Refresh(jet, Model.SunShare, dt);
         Transform3D pose = Model.Root.GlobalTransform;
         Vector3 tip = Model.WingTip;
         right.Step(pose * tip, wet, eye, dt);

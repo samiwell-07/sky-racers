@@ -47,6 +47,7 @@ public sealed partial class Menus
         list.AddChild(Row.Choice("Keep it smooth", "Draws the world with fewer pixels whenever the frame rate drops below this. Text stays sharp.", new[] { (0.0, "Off"), (30.0, "30 per second"), (40.0, "40 per second"), (60.0, "60 per second") }, () => settings.SmoothGoal, Keep<double>(v => settings.SmoothGoal = v)));
         list.AddChild(Row.Slider("Motion blur", "How much the ground smears when you fly fast and low. 0% turns it off.", 0, 2, 0.1, () => settings.BlurStrength, Keep<double>(v => settings.BlurStrength = v), Ui.Percent));
         list.AddChild(Row.Switch("Sunbeams", "Light rays past mountains and clouds when the sun is low. Not in Low quality.", () => settings.Sunbeams, Keep<bool>(v => settings.Sunbeams = v)));
+        list.AddChild(Row.Switch("Movie lens", "A wide streak of light and soft reflections when you look toward the sun.", () => settings.LensFlare, Keep<bool>(v => settings.LensFlare = v)));
         list.AddChild(Row.Switch("Fullscreen", "Also with the F key.", () => settings.Fullscreen, Keep<bool>(v => settings.Fullscreen = v)));
         list.AddChild(Heading("On-screen instruments"));
         list.AddChild(Row.Slider("Size", "Size of speed, altitude, radar and the other instruments.", 0.75, 1.5, 0.05, () => settings.HudScale, Keep<double>(v => settings.HudScale = v), Ui.Percent));

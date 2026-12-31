@@ -62,12 +62,12 @@ From the "six prompts" reel. Built in Godot only.
 | V-10 | Soft shadows and ambient occlusion: trees, buildings and bridges darken the ground they stand on | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Nothing looks like it floats, at noon or at sunset |
 | V-11 | Particles: spray over water and dust over land when flying low | Copilot | Done | G-07 | `godot/src/Effects/` | Both appear only when low and fast, and match the ground below |
 | V-12 | Volumetric light: visible sunbeams past mountains and clouds | Copilot | Done | V-04, V-05 | `godot/shaders/` | Beams show when facing a low sun and can be turned off |
-| V-13 | Real forests: taller trees of different ages standing close together, with a dark forest floor | Copilot | Claimed | G-06 | `godot/core/Props/`, `godot/src/World/` | From low flight a forest looks closed and tall, and the frame time stays close to today's |
-| V-14 | Megacity: a huge city with very tall towers of different shapes, and small buildings between and around them | Copilot | Claimed | G-06 | `godot/core/World/Settlements/`, `godot/src/World/` | The skyline stands out from far away, no two streets look the same, and jets hit what they see |
-| V-15 | Ocean wave spectrum: real swell of many wave lengths that the wind builds up, instead of repeating ripples | Copilot | Claimed | V-03 | `godot/shaders/`, `godot/src/World/` | A storm sea and a calm sea look clearly different, and no pattern repeats in sight |
-| V-16 | Ray-marched vapor: a cloud over the wings in hard turns and a cone near the speed of sound | Copilot | Claimed | G-07 | `godot/src/Jets/`, `godot/shaders/` | The vapor has volume from every side, follows G and speed, and costs almost nothing when it is not there |
-| V-17 | Particle simulation: fireball, debris and smoke in a crash, sparks when scraping, smoke from a damaged jet | Copilot | Claimed | G-07 | `godot/src/Effects/` | Crashes, scrapes and damage can each be told apart by what you see |
-| V-18 | Anamorphic lens: a wide streak and soft reflections when looking toward the sun or bright lamps | Copilot | Claimed | V-06 | `godot/shaders/` | It shows only for very bright light, hides behind mountains, and can be turned off |
+| V-13 | Real forests: taller trees of different ages standing close together, with a dark forest floor | Copilot | Done | G-06 | `godot/core/Props/`, `godot/src/World/` | From low flight a forest looks closed and tall, and the frame time stays close to today's |
+| V-14 | Megacity: a huge city with very tall towers of different shapes, and small buildings between and around them | Copilot | Done | G-06 | `godot/core/World/Settlements/`, `godot/src/World/` | The skyline stands out from far away, no two streets look the same, and jets hit what they see |
+| V-15 | Ocean wave spectrum: real swell of many wave lengths that the wind builds up, instead of repeating ripples | Copilot | Done | V-03 | `godot/shaders/`, `godot/src/World/` | A storm sea and a calm sea look clearly different, and no pattern repeats in sight |
+| V-16 | Ray-marched vapor: a cloud over the wings in hard turns and a cone near the speed of sound | Copilot | Done | G-07 | `godot/src/Jets/`, `godot/shaders/` | The vapor has volume from every side, follows G and speed, and costs almost nothing when it is not there |
+| V-17 | Particle simulation: fireball, debris and smoke in a crash, sparks when scraping, smoke from a damaged jet | Copilot | Done | G-07 | `godot/src/Effects/` | Crashes, scrapes and damage can each be told apart by what you see |
+| V-18 | Anamorphic lens: a wide streak and soft reflections when looking toward the sun or bright lamps | Copilot | Done | V-06 | `godot/shaders/` | It shows only for very bright light, hides behind mountains, and can be turned off |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.
@@ -92,6 +92,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
 | F-02 | River banks look like a zigzag up close | - | Open | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
+| F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | - | Open | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 
 ## 5. Game features
 

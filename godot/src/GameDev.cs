@@ -14,11 +14,13 @@ namespace SkyRacers;
 ///   --bench --ab                        for each flight, what every part of the picture costs, quit
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
-///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality, --smooth fps   set the scene
+///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --wind, --blur, --quality, --smooth fps   set the scene
 ///   --river height, --city height [--out radii], --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
+///   --crash t, --scrape t, --hurt t   break it
+///   --vapor wing,cone   force the vapor on, each 0 to 1
 /// </summary>
 public sealed partial class Game
 {
@@ -52,6 +54,7 @@ public sealed partial class Game
         settings.TimeOfDay = Number("hour", settings.TimeOfDay);
         settings.Clouds = Number("clouds", settings.Clouds);
         settings.BlurStrength = Number("blur", settings.BlurStrength);
+        settings.WindSpeed = Number("wind", settings.WindSpeed);
         settings.JetId = options.GetValueOrDefault("jet", settings.JetId);
         settings.CockpitView = options.GetValueOrDefault("view") == "cockpit";
         settings.Quality = Enum.TryParse(options.GetValueOrDefault("quality", "High"), true, out Quality q) ? q : Quality.High;
@@ -131,6 +134,10 @@ public sealed partial class Game
         bool At(string name) => options.ContainsKey(name) && before < Number(name, 0) && flown >= Number(name, 0);
         if (At("gear")) jet.GearDown = !jet.GearDown;
         if (At("lamps")) jetView.LightsOn = !jetView.LightsOn;
+        if (At("crash")) Crash(world.World.WaterLevelAt(jet.Position.X, jet.Position.Z) > world.World.HeightAt(jet.Position.X, jet.Position.Z) ? CrashReason.Water : CrashReason.Ground);
+        if (At("scrape")) jetView.Aura?.Scrape();
+        if (Numbers("vapor") is { } fog && jetView.Aura is { } aura) aura.Forced = new Vector2((float)fog[0], (float)fog[1]);
+        if (At("hurt")) jet.Damage.Apply(0.7);
         foreach (string p in options.GetValueOrDefault("press", "").Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             string[] part = p.Split('@');
@@ -148,7 +155,7 @@ public sealed partial class Game
         }
         double[] times = Numbers("after") ?? new[] { 0.4 };
         if (flown < times[taken]) return;
-        GD.Print($"SHOT at {time:0.0} s, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
+        GD.Print($"SHOT at {time:0.0} s, {data.KmH:0} km/h, {data.G:0.0} G, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
         // Several times make several pictures: name.png, name-1.png, ...
         GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
         if (++taken == times.Length) GetTree().Quit();

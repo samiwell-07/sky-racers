@@ -37,6 +37,30 @@ public sealed class FlightCamera
         sway = Vector3.Zero;
     }
 
+    /// <summary>After a crash: looks at the wreck from a safe place, drifting slowly around it.</summary>
+    /// <param name="wreck">What to look at.</param>
+    /// <param name="course">Direction the jet was flying in.</param>
+    /// <param name="after">Seconds since the crash.</param>
+    /// <param name="surface">Ground or water height.</param>
+    /// <param name="dt">Seconds since the last frame.</param>
+    public void Watch(Vector3 wreck, Vector3 course, double after, Func<double, double, double> surface, double dt)
+    {
+        Vector3 back = -new Vector3(course.X, 0, course.Z).Normalized();
+        if (!back.IsFinite() || back.LengthSquared() < 0.5f) back = Vector3.Back;
+        Vector3 at = wreck + back.Rotated(Vector3.Up, 0.5f + (float)after * 0.09f) * (58 + (float)after * 4) + Vector3.Up * 17;
+        // A hill in between: go higher until the wreck is in sight.
+        for (int k = 1; k <= 6; k++)
+        {
+            Vector3 p = at.Lerp(wreck, k / 7f);
+            at.Y = Math.Max(at.Y, wreck.Y + ((float)surface(p.X, p.Z) + 4 - wreck.Y) / (1 - k / 7f));
+        }
+        at.Y = Math.Max(at.Y, (float)surface(at.X, at.Z) + 4);
+        Impulse = Math.Max(0, Impulse - dt * 1.2);
+        Camera.Fov = fov = ChaseFov;
+        Camera.LookAtFromPosition(at, wreck + Vector3.Up * 6, Vector3.Up);
+        Camera.Position += Camera.Basis * Shake(after + 3, 0, 1000, Impulse) * 0.6f;
+    }
+
     /// <param name="jet">The jet's pose on screen.</param>
     /// <param name="eye">The pilot's eyes in the jet's axes.</param>
     /// <param name="t">For speed and G effects.</param>

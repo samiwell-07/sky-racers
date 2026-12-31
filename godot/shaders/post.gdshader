@@ -21,6 +21,7 @@ uniform float redout = 0.0;
 uniform float saturation = 1.1;
 // Sunbeams: strength, and the sun's place on the screen (z < 0 when it is behind).
 uniform float beams = 0.0;
+uniform float lens = 1.0;
 uniform vec3 sun_spot = vec3(0.5, 0.5, -1.0);
 
 const float REACH = 26000.0;
@@ -97,6 +98,34 @@ void fragment() {
 				sum += free * (1.0 - float(i) * 0.04);
 			}
 			color += sun_light * vec3(1.0, 0.92, 0.8) * sum * 0.143 * glow * beams * sun_spot.z;
+		}
+	}
+
+	// Anamorphic lens: the sun stretches into a wide blue streak, with soft ovals mirrored through the
+	// middle of the picture. All of it is computed, not blurred, so it costs next to nothing.
+	if (lens > 0.0 && sun_spot.z > 0.0) {
+		vec2 d = uv - sun_spot.xy, wide = vec2(d.x * VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, d.y);
+		float streak = exp(-abs(wide.y) * 260.0) * exp(-abs(wide.x) * 1.7) + exp(-abs(wide.y) * 60.0) * exp(-abs(wide.x) * 4.5) * 0.35;
+		vec3 flare = vec3(0.30, 0.55, 1.0) * streak * 0.9;
+		flare += vec3(1.0, 0.75, 0.5) * exp(-dot(wide, wide) * 42.0) * 0.22;
+		vec2 axis = 0.5 - sun_spot.xy;
+		for (int i = 0; i < 4; i++) {
+			float k = 0.55 + float(i) * 0.47, size = 0.030 + 0.028 * fract(float(i) * 0.618 + 0.3);
+			vec2 g = uv - (sun_spot.xy + axis * k * 1.25);
+			float oval = length(vec2(g.x * VIEWPORT_SIZE.x / VIEWPORT_SIZE.y * 0.72, g.y)) / size;
+			flare += mix(vec3(0.25, 0.7, 0.55), vec3(0.75, 0.4, 0.85), fract(float(i) * 0.618)) * (smoothstep(1.0, 0.86, oval) * 0.5 + smoothstep(1.0, 0.9, oval) * smoothstep(0.7, 0.98, oval)) * 0.028;
+		}
+		// How much of the sun is in sight; only asked where the flare would show at all.
+		if (max(flare.r, max(flare.g, flare.b)) > 0.003) {
+			float sun_seen = 0.0;
+			for (int i = 0; i < 8; i++) {
+				float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 8.0) * 0.012;
+				vec2 at = sun_spot.xy + vec2(cos(a) * VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, sin(a)) * r;
+				float inside = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+				sun_seen += inside * step(textureLod(depth_map, at, 0.0).r, 0.0000001) * (1.0 - textureLod(cloud_view, at, 0.0).a);
+			}
+			float power = dot(sun_light, vec3(0.3, 0.55, 0.15));
+			color += flare * mix(vec3(1.0), sun_light / max(power, 0.001), 0.4) * power * 0.55 * sun_seen * sun_spot.z / 8.0 * lens;
 		}
 	}
 

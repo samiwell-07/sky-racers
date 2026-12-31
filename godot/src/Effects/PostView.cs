@@ -25,7 +25,7 @@ public sealed partial class PostView : Node3D
         Name = "Post";
         clouds = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/clouds.gdshader") };
         clouds.SetShaderParameter("noise_map", Noise.Texture);
-        clouds.SetShaderParameter("puff_map", Puffs());
+        clouds.SetShaderParameter("puff_map", PuffMap);
         cloudPort = new SubViewport { Disable3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Size = new Vector2I(480, 270) };
         cloudRect = new ColorRect { Material = clouds };
         cloudPort.AddChild(cloudRect);
@@ -48,6 +48,8 @@ public sealed partial class PostView : Node3D
     public float MotionBlur { get; set; } = 1;
     /// <summary>Everything nearer than this stays sharp.</summary>
     public float SharpDistance { get; set; } = 40;
+    /// <summary>Streak and reflections of a movie lens: 0 = off, 1 = normal.</summary>
+    public float Lens { get; set; } = 1;
     /// <summary>Visible sunbeams: 0 = off, 1 = normal.</summary>
     public float Beams { get; set; } = 1;
     public float Blackout { get; set; }
@@ -98,14 +100,19 @@ public sealed partial class PostView : Node3D
         // Only a low sun, near the picture, makes beams.
         float low = (float)(1 - MathUtil.Smoothstep(0.25, 0.7, air.SunDirection.Y)) * (1 - air.Night), front = (float)MathUtil.Smoothstep(0.1, 0.45, -toSun.Z);
         Vector2 spot = toSun.Z < -0.05f ? new Vector2(toSun.X / -toSun.Z / (half * aspect), -toSun.Y / -toSun.Z / half) * 0.5f + new Vector2(0.5f, 0.5f) : Vector2.Zero;
+        post.SetShaderParameter("lens", Lens * (1 - air.Night));
         post.SetShaderParameter("beams", Beams * low * 0.11f);
         post.SetShaderParameter("sun_spot", new Vector3(spot.X, spot.Y, front > 0 ? front : -1));
         lastEye = now.Origin;
         cut = false;
     }
 
+    private static ImageTexture3D? puffMap;
+    /// <summary>Round cloud shapes, shared by everything that is made of vapor.</summary>
+    public static ImageTexture3D PuffMap => puffMap ??= MakePuffs();
+
     /// <summary>A repeating block of round cloud shapes.</summary>
-    private static ImageTexture3D Puffs()
+    private static ImageTexture3D MakePuffs()
     {
         const int size = 48;
         var values = new float[size * size * size];

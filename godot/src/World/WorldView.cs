@@ -11,6 +11,8 @@ public sealed partial class WorldView : Node3D
     private readonly WorldBuilder builder;
     private readonly ShaderMaterial water, ground;
     private Vector3 streetsAt = Vector3.Inf;
+    private double seaWind = double.NaN;
+    private System.Threading.Tasks.Task<Sea.Result>? newSea;
     private double time;
 
     public WorldView(WorldSpec spec)
@@ -54,8 +56,41 @@ public sealed partial class WorldView : Node3D
     public bool Settled => Terrain.Complete && Trees.Complete && builder.Pending == 0;
     public int Pending => builder.Pending;
 
-    public void Refresh(Vector3 eye, double wind, double dt)
+    /// <summary>Gives the water new waves when the wind has changed. They are worked out in the background.</summary>
+    private void MakeSea(double wind)
     {
+        if (newSea is null && Math.Abs(wind - seaWind) > 0.4 || double.IsNaN(seaWind))
+        {
+            seaWind = wind;
+            newSea = System.Threading.Tasks.Task.Run(() => Sea.Make(wind));
+        }
+        if (newSea is not { IsCompleted: true }) return;
+        Sea.Result r = newSea.Result;
+        newSea = null;
+        string[] names = { "sea_long", "sea_mid", "sea_fine" }, sizes = { "long_size", "mid_size", "fine_size" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            water.SetShaderParameter(names[i], Sea.Texture(r.Pictures[i]));
+            water.SetShaderParameter(sizes[i], new Vector3(r.Strengths[i].X, r.Strengths[i].Y, 1 / Sea.Patches[i]));
+        }
+        water.SetShaderParameter("wind_speed", (float)seaWind);
+        if (OS.IsDebugBuild() && OS.GetCmdlineUserArgs().Contains("--seainfo"))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                byte[] sharp = r.Pictures[i].Where((_, k) => k % 4 == 3).OrderBy(b => b).ToArray();
+                GD.Print($"PRINT sea {Sea.Patches[i]} m at {seaWind} m/s: steepest {r.Strengths[i].X:0.00}, tallest {r.Strengths[i].Y:0.00} m, crest 50/90/97/99.5%: {sharp[sharp.Length / 2]}, {sharp[sharp.Length * 9 / 10]}, {sharp[sharp.Length * 97 / 100]}, {sharp[(int)(sharp.Length * 0.995)]}");
+            }
+        }
+    }
+
+    /// <param name="wind">Its speed in m/s.</param>
+    /// <param name="toward">Direction it blows to: degrees, 0 = north, 90 = east.</param>
+    public void Refresh(Vector3 eye, double wind, double toward, double dt)
+    {
+        MakeSea(wind);
+        double angle = toward * MathUtil.Deg2Rad;
+        water.SetShaderParameter("wind_dir", new Vector2((float)Math.Sin(angle), (float)-Math.Cos(angle)));
         time = (time + dt) % 3600;
         water.SetShaderParameter("now", (float)time);
         water.SetShaderParameter("wave_strength", (float)(0.45 + Math.Min(1, wind / 16) * 0.85));

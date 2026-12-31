@@ -10,17 +10,40 @@ uniform float now = 0.0;
 
 varying vec3 world_pos;
 
-// Long swell; the ripples are only in the shading.
-float swell(vec2 p) {
-	return sin(dot(p, vec2(0.021, 0.034)) + now * 0.62) * 0.55 + sin(dot(p, vec2(-0.047, 0.026)) + now * 0.81) * 0.3 + sin(dot(p, vec2(0.012, -0.071)) + now * 0.97) * 0.2;
+// The sea, from the spectrum of waves that this wind raises (Sea.cs): RG = slope, B = height,
+// A = how sharp the crest is. xy = strength of slope and height, z = 1 / width of the patch.
+uniform sampler2D sea_long : filter_linear_mipmap, repeat_enable;
+uniform sampler2D sea_mid : filter_linear_mipmap, repeat_enable;
+uniform sampler2D sea_fine : filter_linear_mipmap, repeat_enable;
+uniform vec3 long_size = vec3(0.2, 1.0, 0.0008);
+uniform vec3 mid_size = vec3(0.2, 0.3, 0.0035);
+uniform vec3 fine_size = vec3(0.2, 0.05, 0.019);
+// Direction the wind blows to, and its speed.
+uniform vec2 wind_dir = vec2(1.0, 0.0);
+uniform float wind_speed = 6.0;
+
+// From the world to a wave patch, whose X axis points along the wind.
+vec2 with_wind(vec2 p) {
+	return vec2(dot(p, wind_dir), dot(p, vec2(-wind_dir.y, wind_dir.x)));
+}
+
+// Long waves run faster than short ones. Two copies of each patch move at slightly different speeds and
+// blend back and forth, so crests rise and vanish instead of sliding along like a carpet.
+vec4 waves(sampler2D map, vec2 q, float scale, float speed) {
+	vec4 a = texture(map, vec2(q.x - now * speed, q.y) * scale), b = texture(map, vec2(q.x - now * speed * 0.72, q.y + now * speed * 0.13) * scale + 0.37);
+	return mix(a, b, 0.5);
 }
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float near = 1.0 - smoothstep(900.0, 2200.0, length(world_pos - CAMERA_POSITION_WORLD));
-	float lift = swell(world_pos.xz) * COLOR.g * near * wave_strength;
-	VERTEX.y += lift;
-	world_pos.y += lift;
+	if (near > 0.0) {
+		vec2 q = with_wind(world_pos.xz);
+		float height = mix(textureLod(sea_long, vec2(q.x - now * 13.0, q.y) * long_size.z, 0.0).b, textureLod(sea_long, vec2(q.x - now * 9.4, q.y + now * 1.7) * long_size.z + 0.37, 0.0).b, 0.5) * 2.0 - 1.0;
+		float lift = height * long_size.y * 1.3 * COLOR.g * near;
+		VERTEX.y += lift;
+		world_pos.y += lift;
+	}
 }
 
 void fragment() {
@@ -29,20 +52,30 @@ void fragment() {
 	vec3 view = to_eye / dist;
 	// Edge smoothing can read colors from just outside a triangle, far beyond 0..1.
 	float open = clamp(COLOR.g, 0.0, 1.0), depth = clamp(COLOR.r, 0.0, 1.0), bank = clamp(COLOR.b, 0.0, 1.0);
-	vec2 p = world_pos.xz;
+	vec2 p = world_pos.xz, q = with_wind(p);
 
-	// Three sizes of waves moving in different directions; small ones fade with distance.
-	vec4 a = texture(wave_map, p / 310.0 + vec2(0.0052, 0.0081) * now);
-	vec4 b = texture(wave_map, p.yx / 97.0 + vec2(-0.017, 0.012) * now);
-	vec4 c = texture(wave_map, p / 23.0 + vec2(0.031, -0.043) * now);
 	float fine = 1.0 - smoothstep(60.0, 900.0, dist), middle = 1.0 - smoothstep(900.0, 6000.0, dist);
-	vec2 tilt = ((a.xy - 0.5) * 0.42 + (b.yx - 0.5) * 0.36 * middle) * mix(0.3, 1.0, open) + (c.xy - 0.5) * 0.3 * fine * mix(0.55, 1.0, open);
+	// Each look into a wave picture costs time: only take the ones that can be seen from here.
+	vec4 a = vec4(0.5), b = vec4(0.5), c = vec4(0.5);
+	vec2 tilt = vec2(0.0);
+	if (open > 0.02) {
+		a = waves(sea_long, q, long_size.z, 13.0);
+		b = middle > 0.0 ? waves(sea_mid, q, mid_size.z, 6.5) : texture(sea_mid, vec2(q.x - now * 6.5, q.y) * mid_size.z);
+		tilt = (a.xy - 0.5) * 2.8 * long_size.x + (b.xy - 0.5) * 2.8 * mid_size.x * mix(0.35, 1.0, middle);
+		if (fine > 0.0) {
+			c = texture(sea_fine, vec2(q.x - now * 2.6, q.y) * fine_size.z);
+			tilt += (c.xy - 0.5) * 2.0 * fine_size.x * fine;
+		}
+	}
+	tilt = vec2(dot(tilt, vec2(wind_dir.x, -wind_dir.y)), dot(tilt, vec2(wind_dir.y, wind_dir.x)));
 	// Rivers and lakes lie almost still, which is what makes them a mirror.
-	tilt *= wave_strength * mix(0.34, 1.0, open);
+	if (open < 0.98) {
+		vec2 ripple = (texture(wave_map, p / 97.0 + vec2(-0.017, 0.012) * now).xy - 0.5) * 0.10 + (texture(wave_map, p / 23.0 + vec2(0.031, -0.043) * now).xy - 0.5) * 0.09 * fine;
+		tilt = mix(ripple * wave_strength, tilt, open);
+	}
 	vec3 n = normalize(vec3(-tilt.x, 1.0, -tilt.y));
 	// Waves facing away are hidden behind others: never let the reflection look into the water.
 	n = normalize(n + view * max(0.0, 0.06 - dot(n, view)));
-
 	float lit = sun_visible(world_pos);
 	float facing = clamp(dot(n, view), 0.0, 1.0);
 	float mirror = 0.02 + 0.98 * pow(1.0 - facing, mix(3.0, 5.0, open)) * mix(1.0, 0.72, smoothstep(300.0, 4000.0, dist) * open);
@@ -52,7 +85,7 @@ void fragment() {
 	r = normalize(r);
 	vec3 sky = air_color(r);
 	// Mountains and shores mirror in the water: follow the reflected view over the height map.
-	if (shade_area.z > 0.0 && mirror > 0.03 && r.y < 0.75) {
+	if (shade_area.z > 0.0 && mirror > mix(0.03, 0.16, open) && r.y < mix(0.75, 0.35, open)) {
 		vec3 line = normalize(mix(reflect(-view, vec3(0.0, 1.0, 0.0)), r, mix(0.6, 0.35, open)));
 		float step_size = 55.0, along = 40.0;
 		for (int i = 0; i < 12; i++) {
@@ -84,11 +117,13 @@ void fragment() {
 	vec3 shallow = mix(vec3(0.075, 0.125, 0.1), vec3(0.05, 0.17, 0.16), open);
 	vec3 body = mix(shallow, deep, 1.0 - exp(-depth * 7.0)) * light_in;
 	// Light shining through the crests.
-	body += vec3(0.02, 0.09, 0.08) * light_in * max(0.0, a.z + b.z - 1.05) * open;
+	body += vec3(0.02, 0.09, 0.08) * light_in * max(0.0, a.z * 0.6 + b.z * 0.4 - 0.5) * 2.2 * open;
 
-	float crest = smoothstep(0.74, 0.92, (a.z * 0.55 + b.z * 0.45) + (c.a - 0.5) * 0.24) * open * middle;
+	// White caps from about 6 m/s on: on sharp, high crests, torn up by the small waves.
+	float sharp = (b.a - 0.5) * 0.75 + (b.z - 0.5) * 0.45 + (a.z - 0.5) * 0.45 + (c.a - 0.5) * 0.35 * fine, limit = mix(0.40, 0.17, smoothstep(5.0, 20.0, wind_speed));
+	float crest = smoothstep(limit, limit + 0.12, sharp) * open * smoothstep(4.0, 8.0, wind_speed) * mix(0.5, 1.0, middle);
 	float shore = smoothstep(0.35, 0.95, bank + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
-	float foam = clamp(crest * 0.7 * wave_strength + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)), 0.0, 1.0);
+	float foam = clamp(crest * 0.85 + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)), 0.0, 1.0);
 
 	vec3 color = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.82) * foam * (sky_light + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit);
 

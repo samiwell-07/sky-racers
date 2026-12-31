@@ -37,6 +37,8 @@ public sealed partial class Game : Node3D
     private CockpitView cockpit = null!;
     private GroundHandling wheels = null!;
     private LowFlightView stirred = null!;
+    private CrashView crash = null!;
+    private Vector3 wreckAt, wreckCourse;
     private WorldSpec shownWorld;
 
     private Phase phase = Phase.Loading;
@@ -110,6 +112,7 @@ public sealed partial class Game : Node3D
         weather = new Weather(world.World, settings.Weather);
         wheels = new GroundHandling(world.World.Airfield);
         scene.AddChild(stirred = new LowFlightView(world));
+        scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
         jet = null!;
@@ -141,6 +144,7 @@ public sealed partial class Game : Node3D
         world.Air.SetTime(settings.TimeOfDay);
         post.Cover = (float)settings.Clouds;
         post.MotionBlur = (float)settings.BlurStrength;
+        post.Lens = settings.LensFlare ? 1 : 0;
         post.Beams = settings.Sunbeams && settings.Quality != Quality.Low ? 1 : 0;
         weather.Settings = settings.Weather;
         data.RadarRange = settings.RadarRange;
@@ -325,6 +329,8 @@ public sealed partial class Game : Node3D
         {
             view.Impulse = 0.8;
             hud.Say(hit.Tree ? "Hit a tree" : "Scraped the ground", 1.5);
+            if (hit.Tree) crash.Rip(jetView.Model.Root.GlobalPosition);
+            else jetView.Aura?.Scrape();
         }
     }
 
@@ -332,6 +338,12 @@ public sealed partial class Game : Node3D
     {
         if (development) GD.Print($"Crash: {reason}");
         respawn = ImpactTracker.RespawnDelay;
+        pilot.Reset();
+        Vec3 p = jet.Position, v = jet.Flight.State.Velocity;
+        wreckAt = new Vector3((float)p.X, Math.Max((float)p.Y, (float)world.Ground.GetSurfaceHeight(p.X, p.Z)), (float)p.Z);
+        wreckCourse = ToGodot(v);
+        crash.Explode(wreckAt, wreckCourse, reason == CrashReason.Water, jet.Definition.Paint);
+        post.Cut();
         jetView.Visible = false;
         view.Impulse = 1.5;
     }
@@ -380,7 +392,7 @@ public sealed partial class Game : Node3D
             waited = 3;
             return;
         }
-        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         mostPending = Math.Max(mostPending, world.Pending);
         bool enough = waited > 8 && world.Settled;
         if (!enough) return;
@@ -413,6 +425,8 @@ public sealed partial class Game : Node3D
         CanopyShape canopy = JetDesign.Get(jet.Definition.Id).Canopy;
         var eye = new Vector3(0, (float)(canopy.Y + canopy.Height * 0.55), (float)canopy.Z);
         view.Refresh(jetView.Model.Root.GlobalTransform, eye, t, scriptedLook ?? controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
+        if (respawn > 0) view.Watch(wreckAt, wreckCourse, ImpactTracker.RespawnDelay - respawn, world.Ground.GetSurfaceHeight, dt);
+        crash.Refresh(dt);
         bool inside = view.View == View.Cockpit && respawn <= 0, pullUp = respawn <= 0 && !wheels.Grounded && world.Collision.TerrainAhead(jet.Position, jet.Flight.State.Velocity, 2.5);
         // From the cockpit you see your own wings only over the shoulder.
         jetView.ShowBody = !inside || Math.Abs(view.Head.Basis.GetEuler().Y) > 0.6f;
@@ -433,7 +447,7 @@ public sealed partial class Game : Node3D
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
         post.SharpDistance = inside ? 4 : 42;
-        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 
@@ -484,7 +498,7 @@ public sealed partial class Game : Node3D
         view.Camera.LookAtFromPosition(pose.Origin + offset, pose.Origin + Vector3.Up * 0.6f, Vector3.Up);
         weather.Tick(dt);
         post.SharpDistance = 60;
-        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, dt);
+        world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 }

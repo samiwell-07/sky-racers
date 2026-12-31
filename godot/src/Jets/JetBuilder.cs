@@ -302,6 +302,8 @@ public sealed class JetBuilder
         double tip = d.Wing.Max(p => p.X) - 0.03;
         var (front, back) = Edges(d.Wing, tip);
         model.WingTip = V(tip, 0.02, (front + back) / 2);
+        var (rootFront, rootBack) = Edges(d.Wing, d.Wing.Min(p => p.X) + 1.1);
+        model.WingEdges = new Vector4((float)rootFront, (float)front, (float)rootBack, (float)back);
     }
 
     private Node3D Pivot(Vector3 at, float turn = 0, Node3D? parent = null)

@@ -17,6 +17,8 @@ public sealed class JetModel
     /// <summary>Center of each exhaust opening and its radius.</summary>
     public readonly List<(Vector3 At, float Radius)> Nozzles = new();
     public readonly List<Vector3> FinTips = new();
+    /// <summary>Front edge of the wing near the body and at the tip, then its back edge at both (z).</summary>
+    public Vector4 WingEdges;
     /// <summary>Right wing tip; the left one is mirrored.</summary>
     public Vector3 WingTip;
     public List<ShaderMaterial> Materials = new();

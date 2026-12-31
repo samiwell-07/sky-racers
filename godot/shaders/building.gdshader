@@ -98,7 +98,7 @@ void fragment() {
 		// Behind the glass: dark rooms, some with blinds.
 		vec3 behind = mix(vec3(0.018, 0.021, 0.024), vec3(0.16, 0.155, 0.14), step(0.72, hash(room + 11.0)) * 0.6) + (style > 2.5 && style < 3.5 && !house ? COLOR.rgb * 0.22 : vec3(0.0));
 		albedo = mix(albedo, behind, win);
-		glow = win * (mirrored(r) * mirror + lamp * on * 0.55);
+		glow = win * (mirrored(r) * mirror + lamp * on * 0.30);
 		glint = win * pow(max(dot(r, sun_dir), 0.0), 900.0) * mirror * 14.0;
 		n = normalize(mix(n + (along * (grain.r - 0.5) + vec3(0.0, grain.b - 0.5, 0.0)) * 0.4 * (1.0 - smoothstep(80.0, 500.0, dist)), n, win));
 		if (house) {

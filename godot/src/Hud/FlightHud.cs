@@ -256,8 +256,8 @@ public sealed partial class FlightHud : Control
     {
         if (RespawnIn > 0)
         {
-            Text(mid.X, mid.Y - 30, "CRASHED", 84, Red, font: Ui.Slanted);
-            Text(mid.X, mid.Y + 42, $"Back in the air in {RespawnIn:0.0} s", 26, Ui.Text);
+            Text(mid.X, mid.Y * 0.34f, "CRASHED", 84, Red, font: Ui.Slanted);
+            Text(mid.X, mid.Y * 0.34f + 68, $"Back in the air in {RespawnIn:0.0} s", 26, Ui.Text);
             return;
         }
         if (InCockpit) return;
