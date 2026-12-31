@@ -82,13 +82,65 @@ public sealed class TileData
             data.BuildFar(h, surface, woods, level, m, cell);
             return data;
         }
-        if (!deep) data.BuildGround(h, surface, woods, level, m, cell, key.Level, sea);
-        if (wet) data.BuildWater(h, level, m, cell, sea);
+        var shore = wet && !deep && key.Level <= 1 ? Shoreline(world, h, level, m, cell, x0, z0) : null;
+        if (!deep) data.BuildGround(h, surface, woods, level, m, cell, key.Level, sea, shore);
+        if (wet) data.BuildWater(h, level, m, cell, sea, shore);
         return data;
     }
 
+    /// <summary>
+    /// Points of the ground beside a shoreline move sideways until they lie on it. Without this the shore
+    /// follows the square grid in steps; with it, it is as smooth as the water's real edge.
+    /// </summary>
+    private static Dictionary<int, (Vector3, Vector3)> Shoreline(IWorld world, double[] h, double[] level, int m, double cell, double x0, double z0)
+    {
+        var shore = new Dictionary<int, (Vector3, Vector3)>();
+        const int n = Cells + 1;
+        // The outermost row stays: neighbouring tiles must meet there.
+        for (int j = 1; j < n - 1; j++)
+        {
+            for (int i = 1; i < n - 1; i++)
+            {
+                int k = (j + Pad) * m + i + Pad;
+                bool wet = level[k] > h[k], edge = false;
+                double water = wet ? level[k] : double.NegativeInfinity;
+                foreach (int q in new[] { k - 1, k + 1, k - m, k + m, k - m + 1, k + m - 1 })
+                {
+                    bool other = level[q] > h[q];
+                    edge |= other != wet;
+                    if (other) water = Math.Max(water, level[q]);
+                }
+                if (!edge) continue;
+                double x = i * cell, z = j * cell, reach = cell * 0.46;
+                bool found = false;
+                for (int step = 0; step < 4; step++)
+                {
+                    const double near = 1.5;
+                    double wx = x0 + x, wz = z0 + z, above = world.HeightAt(wx, wz) - water;
+                    if (Math.Abs(above) < 0.12)
+                    {
+                        found = true;
+                        break;
+                    }
+                    double gx = (world.HeightAt(wx + near, wz) - world.HeightAt(wx - near, wz)) / (2 * near), gz = (world.HeightAt(wx, wz + near) - world.HeightAt(wx, wz - near)) / (2 * near), steep = gx * gx + gz * gz;
+                    if (steep < 1e-5) break;
+                    x -= above * gx / steep;
+                    z -= above * gz / steep;
+                    double far = Hypot(x - i * cell, z - j * cell);
+                    if (far <= reach) continue;
+                    x = i * cell + (x - i * cell) * reach / far;
+                    z = j * cell + (z - j * cell) * reach / far;
+                }
+                double side = cell, ax = x0 + x, az = z0 + z, y = found ? water : world.HeightAt(ax, az);
+                Vector3 normal = new Vector3((float)(world.HeightAt(ax - side, az) - world.HeightAt(ax + side, az)), (float)(2 * side), (float)(world.HeightAt(ax, az - side) - world.HeightAt(ax, az + side))).Normalized();
+                shore[k] = (new Vector3((float)x, (float)y, (float)z), normal);
+            }
+        }
+        return shore;
+    }
+
     /// <summary>Color: paved; sand above one half, forest below; how open to the sky; height above the water / 40.</summary>
-    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea)
+    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore = null)
     {
         const int n = Cells + 1;
         int count = n * n + Cells * 4;
@@ -106,6 +158,7 @@ public sealed class TileData
                 hi = Math.Max(hi, y);
                 pos[v] = new Vector3((float)(i * cell), (float)y, (float)(j * cell));
                 normal[v] = new Vector3((float)(h[k - 1] - h[k + 1]), (float)(2 * cell), (float)(h[k - m] - h[k + m])).Normalized();
+                if (shore is not null && shore.TryGetValue(k, out var moved)) (pos[v], normal[v]) = moved;
                 // Hollows get less light than ridges: compare with the ground around at two distances.
                 double near = (h[k - 1] + h[k + 1] + h[k - m] + h[k + m]) / 4 - y;
                 double far = (h[k - 3] + h[k + 3] + h[k - 3 * m] + h[k + 3 * m]) / 4 - y;
@@ -151,7 +204,7 @@ public sealed class TileData
     }
 
     /// <summary>Color: depth / 30, how open the water is (1 = sea, small = river), foam near the shore.</summary>
-    private void BuildWater(double[] h, double[] level, int m, double cell, double sea)
+    private void BuildWater(double[] h, double[] level, int m, double cell, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore)
     {
         const int n = Cells + 1;
         var id = new int[n * n];
@@ -187,7 +240,23 @@ public sealed class TileData
             lo = Math.Min(lo, y);
             hi = Math.Max(hi, y);
             double depth = Math.Max(0, y - h[k]), open = Smoothstep(4, 30, depth) * (Math.Abs(y - sea) < 0.6 ? 1 : 0.12);
-            pos.Add(new Vector3((float)(i * cell), (float)y, (float)(j * cell)));
+            var place = new Vector3((float)(i * cell), (float)y, (float)(j * cell));
+            if (shore is not null && shore.TryGetValue(k, out var moved))
+            {
+                // Just under the edge of the ground, so that no gap can open.
+                place = moved.At with { Y = (float)y };
+                depth = Math.Max(0, y - moved.At.Y);
+                // Across a narrow river, edges of the mesh run from bank to bank: a pale shore color would draw lines over the water.
+                Vector3 down = new Vector3(moved.Normal.X, 0, moved.Normal.Z).Normalized() * (float)(4.2 / cell);
+                for (double far = cell * 1.5; far < 75 && depth < 3; far += cell * 0.8)
+                {
+                    int q = (int)Math.Round(moved.At.X / cell + down.X * far / 4.2) + Pad, r = (int)Math.Round(moved.At.Z / cell + down.Z * far / 4.2) + Pad;
+                    if (q < 1 || r < 1 || q >= m - 1 || r >= m - 1) break;
+                    if (level[r * m + q] <= h[r * m + q]) depth = 3;
+                }
+                open = Smoothstep(4, 30, depth) * (Math.Abs(y - sea) < 0.6 ? 1 : 0.12);
+            }
+            pos.Add(place);
             color.Add(new Color((float)Clamp(depth / 30, 0, 1), (float)open, (float)(1 - Smoothstep(0, 4, depth)), 1));
             return id[j * n + i] = pos.Count - 1;
         }

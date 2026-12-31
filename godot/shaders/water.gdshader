@@ -179,7 +179,7 @@ void fragment() {
 	// White caps from about 6 m/s on: on sharp, high crests, torn up by the small waves.
 	float sharp = (b.a - 0.5) * 0.75 + (b.z - 0.5) * 0.45 + (a.z - 0.5) * 0.45 + (c.a - 0.5) * 0.35 * fine, limit = mix(0.40, 0.17, smoothstep(5.0, 20.0, wind_speed));
 	float crest = smoothstep(limit, limit + 0.12, sharp) * open * smoothstep(4.0, 8.0, wind_speed) * mix(0.5, 1.0, middle);
-	float shore = smoothstep(0.35, 0.95, bank + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
+	float shore = smoothstep(0.55, 1.02, bank + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
 	float foam = clamp(crest * 0.85 + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)) + stir.z, 0.0, 1.0);
 
 	vec3 color = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.82) * foam * (sky_light + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit);

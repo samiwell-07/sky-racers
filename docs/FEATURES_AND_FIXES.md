@@ -98,7 +98,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | ID | Problem | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
-| F-02 | River banks look like a zigzag up close | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
+| F-02 | River banks look like a zigzag up close | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
 | F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 | F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |
 
