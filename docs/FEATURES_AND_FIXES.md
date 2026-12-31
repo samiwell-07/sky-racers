@@ -40,7 +40,7 @@ tested on its own.
 | G-08 | Cameras, settings, keyboard, mouse, controller and HOTAS | Copilot | Claimed | G-03 | `godot/src/Input/`, `godot/src/Camera/` | Every action can be used and rebound; settings survive a restart |
 | G-09 | HUD, cockpit panel, radar, gate arrow | Copilot | Claimed | G-08 | `godot/src/Hud/` | Shows everything the web HUD shows |
 | G-10 | Menus, hangar, free flight, race, flight school and practice screens | Copilot | Claimed | G-04, G-07, G-08 | `godot/src/Menu/` | Every single-player mode can be started, finished and left |
-| G-11 | Sound: engine, wind, warnings, effects | Copilot | Claimed | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
+| G-11 | Sound: engine, wind, warnings, effects | Copilot | Done | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
 | G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
 | G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
 | G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Done | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
@@ -72,7 +72,7 @@ From the "six prompts" reel. Built in Godot only.
 | V-19 | Better menus, hangar and on-screen instruments | Copilot | Claimed | G-09, G-10 | `godot/src/Menu/`, `godot/src/Hud/` | Every screen shares one clear style and is easy to use with mouse, keyboard and controller |
 | V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Done | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
 | V-21 | More realistic world: ground, coasts, sky and light | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
-| V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Claimed | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
+| V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Done | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.

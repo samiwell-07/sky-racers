@@ -13,6 +13,8 @@ namespace SkyRacers;
 ///   --bench [file.csv]                  fly the same five flights as always, save their frame times, quit
 ///   --bench --ab                        for each flight, what every part of the picture costs, quit
 ///   --models file.png [--only f16,f15]  draw the jets from five sides, quit
+///   --sounds folder                     save every sound as a file, quit
+///   --record file.wav                   with --shot: also save what you would hear
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --wind, --blur, --quality, --smooth fps   set the scene
@@ -32,6 +34,7 @@ public sealed partial class Game
     private Vector2? scriptedLook;
     private Profiler? profiler;
     private ModelSheet? models;
+    private AudioEffectRecord? recorder;
     private string modelsPath = "";
     private double flown, frames, busy, slowest;
     private int settled, taken;
@@ -55,6 +58,13 @@ public sealed partial class Game
     {
         if (!development) return false;
         settings.Stored = false;
+        if (options.TryGetValue("sounds", out string? folder))
+        {
+            foreach (var (name, (make, loops)) in Synth.All) SoundView.Stream(make(), loops).SaveToWav($"{folder}/{name}.wav");
+            Callable.From(() => GetTree().Quit()).CallDeferred();
+            return true;
+        }
+        if (options.ContainsKey("record")) AudioServer.AddBusEffect(0, recorder = new AudioEffectRecord());
         if (options.TryGetValue("models", out string? sheet))
         {
             string[] all = JetCatalog.All.Select(j => j.Id).ToArray();
@@ -164,6 +174,7 @@ public sealed partial class Game
             if (before < when + 0.12 && flown >= when + 0.12) Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
         }
         if (!options.TryGetValue("shot", out string? path)) return;
+        if (recorder is not null && !recorder.IsRecordingActive() && flown > 0.01) recorder.SetRecordingActive(true);
         if (flown > 0.5)
         {
             frames++;
@@ -175,7 +186,9 @@ public sealed partial class Game
         GD.Print($"SHOT at {time:0.0} s, {data.KmH:0} km/h, {data.G:0.0} G, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
         // Several times make several pictures: name.png, name-1.png, ...
         GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
-        if (++taken == times.Length) GetTree().Quit();
+        if (++taken < times.Length) return;
+        if (recorder is not null) recorder.GetRecording().SaveToWav(options["record"]);
+        GetTree().Quit();
     }
 
     private void Profile(double dt)

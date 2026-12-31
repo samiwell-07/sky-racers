@@ -39,6 +39,8 @@ public sealed partial class Game : Node3D
     private LowFlightView stirred = null!;
     private SonicView sonic = null!;
     private CrashView crash = null!;
+    private SoundView sound = null!;
+    private double scraping;
     private Vector3 wreckAt, wreckCourse;
     private WorldSpec shownWorld;
 
@@ -55,6 +57,7 @@ public sealed partial class Game : Node3D
         pace = new Pace(GetViewport());
         controls = new Controls(settings);
         AddChild(controls);
+        AddChild(sound = new SoundView());
         AddChild(view.Camera);
         var layer = new CanvasLayer();
         AddChild(layer);
@@ -139,10 +142,12 @@ public sealed partial class Game : Node3D
         jetView = new JetView(def, settings.Look, world.Air);
         scene!.AddChild(jetView);
         view.JetLength = jetView.Model.Size.Z;
+        sound.SetJet(def);
     }
 
     private void ApplySettings()
     {
+        sound.SetVolumes(settings.MasterVolume, settings.EngineVolume, settings.EffectsVolume, settings.WarningsVolume);
         if (scene is null) return;
         world.Air.SetTime(settings.TimeOfDay);
         post.Cover = (float)settings.Clouds;
@@ -326,6 +331,7 @@ public sealed partial class Game : Node3D
         jet.Airbrake = controls.Held(GameAction.Airbrake);
         jet.FixedUpdate(dt, stick);
         GroundEvent ground = wheels.Update(jet, dt);
+        if (ground == GroundEvent.Touchdown) sound.Play("tires", 0.6f);
         if (ground == GroundEvent.Touchdown) stirred.Touchdown(ToGodot(jet.Position) + new Vector3(0, (float)(0.2 - jet.GearHeight), 0));
         if (ground == GroundEvent.HardLanding)
         {
@@ -338,6 +344,8 @@ public sealed partial class Game : Node3D
         else if (hit.Kind == ImpactKind.Damage)
         {
             view.Impulse = 0.8;
+            sound.Play("hit", hit.Tree ? 0.9f : 0.6f);
+            if (!hit.Tree) scraping = 0.5;
             hud.Say(hit.Tree ? "Hit a tree" : "Scraped the ground", 1.5);
             if (hit.Tree) crash.Rip(jetView.Model.Root.GlobalPosition);
             else jetView.Aura?.Scrape();
@@ -352,6 +360,7 @@ public sealed partial class Game : Node3D
         Vec3 p = jet.Position, v = jet.Flight.State.Velocity;
         wreckAt = new Vector3((float)p.X, Math.Max((float)p.Y, (float)world.Ground.GetSurfaceHeight(p.X, p.Z)), (float)p.Z);
         wreckCourse = ToGodot(v);
+        sound.Play(reason == CrashReason.Water ? "splash" : "explosion");
         crash.Explode(wreckAt, wreckCourse, reason == CrashReason.Water, jet.Definition.Paint);
         post.Cut();
         jetView.Visible = false;
@@ -389,7 +398,15 @@ public sealed partial class Game : Node3D
                 post.Refresh(ToGodot(weather.Wind), 0);
                 break;
         }
+        sound.Refresh(phase == Phase.Flying && respawn <= 0 ? Heard(dt) : null, dt);
         Develop(dt);
+    }
+
+    private Hearing Heard(double dt)
+    {
+        FlightTelemetry t = jet.Flight.Telemetry;
+        scraping = Math.Max(0, scraping - dt);
+        return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0);
     }
 
     private void Loading(double dt)
@@ -416,14 +433,23 @@ public sealed partial class Game : Node3D
     private void Buttons()
     {
         if (controls.Pressed(GameAction.Camera)) view.View = view.View == View.Chase ? View.Cockpit : View.Chase;
-        if (controls.Pressed(GameAction.Gear) && !wheels.Grounded) jet.GearDown = !jet.GearDown;
-        if (controls.Pressed(GameAction.Lights)) jetView.LightsOn = !jetView.LightsOn;
+        if (controls.Pressed(GameAction.Gear) && !wheels.Grounded)
+        {
+            jet.GearDown = !jet.GearDown;
+            sound.Play("gear", 0.5f, jet.GearDown ? 1 : 1.07f);
+        }
+        if (controls.Pressed(GameAction.Lights))
+        {
+            jetView.LightsOn = !jetView.LightsOn;
+            sound.Play("click", 0.6f);
+        }
         if (controls.Pressed(GameAction.Respawn)) Spawn();
         if (controls.Pressed(GameAction.Help)) hud.ShowHelp = !hud.ShowHelp;
         if (controls.Pressed(GameAction.RadarZoom))
         {
             data.RadarRange = settings.RadarRange = FlightHud.NextRange(settings.RadarRange);
             cockpit.PressRadar();
+            sound.Play("click", 0.5f, 1.2f);
         }
         if (controls.Pressed(GameAction.Pause)) Pause();
     }
@@ -475,6 +501,8 @@ public sealed partial class Game : Node3D
         view.Impulse = Math.Max(view.Impulse, 0.75);
         post.Pulse(pose.Origin);
         jetView.Aura?.Burst();
+        // In the cockpit you only feel it; the bang itself stays outside.
+        sound.Play("boom", view.View == View.Cockpit ? 0.4f : 0.95f);
         hud.Say("MACH 1", 1.8);
         if (agl < 260) stirred.Boom(pose.Origin);
     }

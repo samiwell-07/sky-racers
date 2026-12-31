@@ -58,11 +58,9 @@ public sealed partial class Menus
 
     private void SoundTab(VBoxContainer list)
     {
-        list.AddChild(Ui.Label("There is no sound yet: it is still being built.", 20, Ui.Accent));
-        list.AddChild(Ui.Gap(8));
         list.AddChild(Row.Slider("Everything", "", 0, 1, 0.05, () => settings.MasterVolume, Keep<double>(v => settings.MasterVolume = v), Ui.Percent));
         list.AddChild(Row.Slider("Engine", "Your own jet.", 0, 1, 0.05, () => settings.EngineVolume, Keep<double>(v => settings.EngineVolume = v), Ui.Percent));
-        list.AddChild(Row.Slider("Effects", "Gates, crashes and other jets.", 0, 1, 0.05, () => settings.EffectsVolume, Keep<double>(v => settings.EffectsVolume = v), Ui.Percent));
+        list.AddChild(Row.Slider("Effects", "Wind, wheels, crashes and the sonic boom.", 0, 1, 0.05, () => settings.EffectsVolume, Keep<double>(v => settings.EffectsVolume = v), Ui.Percent));
         list.AddChild(Row.Slider("Warnings", "Stall and pull up.", 0, 1, 0.05, () => settings.WarningsVolume, Keep<double>(v => settings.WarningsVolume = v), Ui.Percent));
     }
 
