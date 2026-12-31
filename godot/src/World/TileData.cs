@@ -84,7 +84,8 @@ public sealed class TileData
         }
         var shore = wet && !deep && key.Level <= 1 ? Shoreline(world, h, level, m, cell, x0, z0) : null;
         if (!deep) data.BuildGround(h, surface, woods, level, m, cell, key.Level, sea, shore);
-        if (wet) data.BuildWater(h, level, m, cell, sea, shore);
+        // Only near water moves with the waves and needs all its points.
+        if (wet) data.BuildWater(h, level, m, cell, sea, shore, key.Level == 0);
         return data;
     }
 
@@ -96,6 +97,11 @@ public sealed class TileData
     {
         var shore = new Dictionary<int, (Vector3, Vector3)>();
         const int n = Cells + 1;
+        // Too deep for its slope to be within reach of the shore.
+        bool Stays(int k) => level[k] > h[k] && level[k] - h[k] > Hypot(h[k + 1] - h[k - 1], h[k + m] - h[k - m]) / 2 * 0.55;
+        // On coarser tiles that guess is too bold: there all neighbours have to be wet as well.
+        bool Inner(int k) => level[k] > h[k] && level[k - 1] > h[k - 1] && level[k + 1] > h[k + 1] && level[k - m] > h[k - m] && level[k + m] > h[k + m] && level[k - m + 1] > h[k - m + 1] && level[k + m - 1] > h[k + m - 1];
+        bool close = cell < 20;
         // The outermost row stays: neighbouring tiles must meet there.
         for (int j = 1; j < n - 1; j++)
         {
@@ -111,6 +117,13 @@ public sealed class TileData
                     if (other) water = Math.Max(water, level[q]);
                 }
                 if (!edge) continue;
+                // A narrow river keeps the points in its bed: without them it would have no depth.
+                if (wet)
+                {
+                    bool bed = false;
+                    for (int dj = -1; dj <= 1 && !bed; dj++) for (int di = -1; di <= 1 && !bed; di++) bed = close ? Stays(k + dj * m + di) : Inner(k + dj * m + di);
+                    if (!bed) continue;
+                }
                 double x = i * cell, z = j * cell, reach = cell * 0.46;
                 bool found = false;
                 for (int step = 0; step < 4; step++)
@@ -139,8 +152,48 @@ public sealed class TileData
         return shore;
     }
 
+    /// <summary>
+    /// The ground's triangles: from afar, smooth land needs only a few. The nearest tiles keep the full
+    /// grid, split like HeightField, because trees stand and jets crash on exactly that.
+    /// </summary>
+    private static int[] Net(double[] h, SurfaceSample[] surface, double[] woods, double[] level, double[]? wet, int m, double cell, int lod, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore)
+    {
+        if (lod == 0) return GroundIndex;
+        // Such a tile is only shown from farther away than 0.85 of its width; a pixel is about 0.0012 of the distance.
+        double high = 1 / (cell * Cells * 0.85 * 0.0016), bend = 1 / 0.10;
+        const int n = Cells + 1;
+        int At(int v) => (v / n + Pad) * m + v % n + Pad;
+        List<int> index = TriangleNet.Build((va, vb, vm) =>
+        {
+            int a = At(va), b = At(vb), k = At(vm);
+            if (shore is not null && shore.ContainsKey(k)) return 2;
+            double Off(double pa, double pb, double p) => Math.Abs((pa + pb) / 2 - p);
+            double Slope(int q, int way) => (h[q + way] - h[q - way]) / (2 * cell);
+            // Every point along a waterline counts, or rivers would vanish under their own banks.
+            bool dry = level[k] <= h[k];
+            if (level[a] <= h[a] != dry || level[b] <= h[b] != dry) return 2;
+            double worst = Math.Max(Off(h[a], h[b], h[k]) * high, Math.Max(Off(Slope(a, 1), Slope(b, 1), Slope(k, 1)), Off(Slope(a, m), Slope(b, m), Slope(k, m))) * bend);
+            worst = Math.Max(worst, Math.Max(Off(surface[a].Paved, surface[b].Paved, surface[k].Paved), Off(surface[a].Sand, surface[b].Sand, surface[k].Sand)) * 5);
+            worst = Math.Max(worst, Off(woods[a], woods[b], woods[k]) * 3);
+            return wet is null ? worst : Math.Max(worst, Off(wet[a], wet[b], wet[k]) * 20);
+        });
+        // The skirt hangs from those points of the border that are left.
+        var used = new bool[n * n];
+        foreach (int v in index) used[v] = true;
+        int last = 0;
+        for (int b = 1; b <= Cells * 4; b++)
+        {
+            int next = b % (Cells * 4);
+            if (!used[Border(next)]) continue;
+            int t0 = Border(last), t1 = Border(next), b0 = n * n + last, b1 = n * n + next;
+            index.AddRange(new[] { t0, b0, t1, t1, b0, b1 });
+            last = next;
+        }
+        return index.ToArray();
+    }
+
     /// <summary>Color: paved; sand above one half, forest below; how open to the sky; height above the water / 40.</summary>
-    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore = null)
+    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore = null, double[]? wet = null)
     {
         const int n = Cells + 1;
         int count = n * n + Cells * 4;
@@ -176,7 +229,7 @@ public sealed class TileData
             normal[dst] = normal[src];
             color[dst] = color[src];
         }
-        Ground = Arrays(pos, normal, color, GroundIndex);
+        Ground = Arrays(pos, normal, color, Net(h, surface, woods, level, wet, m, cell, lod, shore));
         GroundBox = new Aabb(new Vector3(0, (float)lo - drop, 0), new Vector3((float)(cell * Cells), (float)(hi - lo) + drop, (float)(cell * Cells)));
     }
 
@@ -186,9 +239,12 @@ public sealed class TileData
         // Far away the lower water hides under the land, so heights above it are all that counts.
         var top = new double[h.Length];
         for (int k = 0; k < h.Length; k++) top[k] = Math.Max(h[k], double.IsNegativeInfinity(level[k]) ? 0 : level[k]);
-        BuildGround(top, surface, woods, level, m, cell, Key.Level, 0);
-        var color = Ground![(int)Mesh.ArrayType.Color].AsColorArray();
+        var wet = new double[h.Length];
+        for (int k = 0; k < h.Length; k++) wet[k] = level[k] > h[k] ? 1 + Math.Min(1, (level[k] - h[k]) / 30) * 0.2 : 0;
         const int n = Cells + 1;
+        // Land and water are one surface here; `wet` keeps the line between them.
+        BuildGround(top, surface, woods, new double[h.Length], m, cell, Key.Level, 0, null, wet);
+        var color = Ground![(int)Mesh.ArrayType.Color].AsColorArray();
         Color Mixed(int i, int j)
         {
             int k = (j + Pad) * m + i + Pad;
@@ -204,7 +260,7 @@ public sealed class TileData
     }
 
     /// <summary>Color: depth / 30, how open the water is (1 = sea, small = river), foam near the shore.</summary>
-    private void BuildWater(double[] h, double[] level, int m, double cell, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore)
+    private void BuildWater(double[] h, double[] level, int m, double cell, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore, bool fine)
     {
         const int n = Cells + 1;
         var id = new int[n * n];
@@ -261,13 +317,33 @@ public sealed class TileData
             return id[j * n + i] = pos.Count - 1;
         }
 
-        for (int j = 0; j < Cells; j++)
+        if (fine)
         {
-            for (int i = 0; i < Cells; i++)
+            for (int j = 0; j < Cells; j++)
             {
-                if (!(Wet(i, j) || Wet(i + 1, j) || Wet(i, j + 1) || Wet(i + 1, j + 1))) continue;
-                int a = Vertex(i, j), b = Vertex(i + 1, j), c = Vertex(i, j + 1), d = Vertex(i + 1, j + 1);
-                index.AddRange(new[] { a, b, c, b, d, c });
+                for (int i = 0; i < Cells; i++)
+                {
+                    if (!(Wet(i, j) || Wet(i + 1, j) || Wet(i, j + 1) || Wet(i + 1, j + 1))) continue;
+                    int a = Vertex(i, j), b = Vertex(i + 1, j), c = Vertex(i, j + 1), d = Vertex(i + 1, j + 1);
+                    index.AddRange(new[] { a, b, c, b, d, c });
+                }
+            }
+        }
+        else
+        {
+            // Everything the picture depends on, per point: whether it is wet, the depth, and the level itself.
+            double Look(int v)
+            {
+                int k = (v / n + Pad) * m + v % n + Pad;
+                double depth = level[k] - h[k];
+                return depth <= 0 ? -20 : Math.Min(depth, 30) * 0.5 + Smoothstep(4, 30, depth) * 6 + (level[k] - sea) * 2;
+            }
+            List<int> net = TriangleNet.Build((a, b, k) => shore is not null && shore.ContainsKey((k / n + Pad) * m + k % n + Pad) ? 2 : Math.Abs((Look(a) + Look(b)) / 2 - Look(k)));
+            for (int q = 0; q < net.Count; q += 3)
+            {
+                int a = net[q], b = net[q + 1], c = net[q + 2];
+                if (!(Wet(a % n, a / n) || Wet(b % n, b / n) || Wet(c % n, c / n))) continue;
+                index.AddRange(new[] { Vertex(a % n, a / n), Vertex(b % n, b / n), Vertex(c % n, c / n) });
             }
         }
         if (index.Count == 0) return;
