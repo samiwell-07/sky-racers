@@ -186,6 +186,7 @@ public sealed partial class Game
         GD.Print($"SHOT at {time:0.0} s, {data.KmH:0} km/h, {data.G:0.0} G, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
         // Several times make several pictures: name.png, name-1.png, ...
         GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
+        if (options.ContainsKey("census")) GD.Print($"PRINT {life.Census()}");
         if (++taken < times.Length) return;
         if (recorder is not null) recorder.GetRecording().SaveToWav(options["record"]);
         GetTree().Quit();

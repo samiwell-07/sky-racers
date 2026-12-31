@@ -46,6 +46,13 @@ public sealed class JetSketch
         foreach (EngineShape e in d.Engines) parts.Add(new[] { P(e.X - e.Radius, e.End - 3), P(e.X + e.Radius, e.End - 3), P(e.X + e.Radius * 0.8, e.End), P(e.X - e.Radius * 0.8, e.End) });
     }
 
+    /// <summary>True if a point (meters from the middle, nose toward -Y) lies inside the outline.</summary>
+    public bool Covers(Vector2 p)
+    {
+        foreach (Vector2[] part in parts) if (Geometry2D.IsPointInPolygon(p, part)) return true;
+        return false;
+    }
+
     /// <param name="scale">Pixels per meter.</param>
     public void Draw(CanvasItem c, Vector2 at, float scale, Color color)
     {

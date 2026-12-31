@@ -56,6 +56,9 @@ vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, ino
 	w = max(w / (w.x + w.y + w.z) - 0.17, vec3(0.0));
 	w /= w.x + w.y + w.z;
 	vec4 total = vec4(0.0);
+	// Takes out the photo's own large patches, as in flat_layer.
+	vec2 q = w.y > 0.5 ? p.xz : (w.x > w.z ? vec2(p.z, -p.y) : vec2(p.x, -p.y));
+	vec3 even = mix(vec3(1.0), AVERAGE[int(layer)].rgb / max(textureLod(ground_color, vec3(q * scale, layer), 6.0).rgb, vec3(0.02)), 0.5);
 	if (w.x > 0.0) {
 		vec4 c = textureGrad(ground_color, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
 		vec4 d = textureGrad(ground_detail, vec3(p.z * scale, -p.y * scale, layer), dx.zy * scale, dy.zy * scale);
@@ -74,6 +77,7 @@ vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, ino
 		total += vec4(c.rgb * mix(0.4, 1.0, d.w), c.a) * w.y;
 		bump += vec3(d.x - 0.5, 0.0, 0.5 - d.y) * 2.0 * weight * w.y;
 	}
+	total.rgb *= even;
 	return total * weight;
 }
 void fragment() {
@@ -90,10 +94,14 @@ void fragment() {
 	// Far away, larger photos hide the repetition.
 	float far = smoothstep(500.0, 2600.0, dist);
 	float zoom = mix(1.0, 0.27, step(0.5, far + (mid.b - 0.5) * 0.6));
+	// Up close, smaller photos: stones and tufts get their real size.
+	if (dist < 900.0) {
+		zoom = mix(2.3, zoom, step(0.5, smoothstep(180.0, 620.0, dist) + (mid.b - 0.5) * 0.6));
+	}
 
 	bool close = dist < 1300.0 + mid.b * 900.0;
 
-	float steep = smoothstep(0.2, 0.36, slope + (mid.r - 0.5) * 0.16 + (big.g - 0.5) * 0.06);
+	float steep = smoothstep(0.23, 0.41, slope + (mid.r - 0.5) * 0.16 + (big.g - 0.5) * 0.06);
 	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
 	float snow = smoothstep(snow_line - 40.0, snow_line + 130.0, world_pos.y + (patches - 0.5) * 240.0 + hollow * 380.0);
 	snow *= 1.0 - smoothstep(0.34, 0.58, slope - hollow * 0.25);
@@ -129,7 +137,10 @@ void fragment() {
 		float bare = clamp(smoothstep(140.0, 460.0, world_pos.y + (patches - 0.5) * 300.0) + smoothstep(0.5, 0.75, slope), 0.0, 1.0);
 		bare = bare < 0.07 ? 0.0 : (bare > 0.93 ? 1.0 : bare);
 		if (bare < 0.93) {
-			col += steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare), close) * vec4(0.95, 0.95, 1.0, 1.0);
+			vec4 r = steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare), close);
+			// Grey stone with moss and grass wherever roots find a hold.
+			float moss = smoothstep(0.40, 0.60, mid.r * 0.55 + mid.a * 0.25 + big.b * 0.2 + n.y * 0.12);
+			col += vec4(mix(r.rgb, vec3(dot(r.rgb, vec3(0.3, 0.55, 0.15))) * mix(vec3(1.30, 1.26, 1.18), vec3(0.98, 1.16, 0.52), moss), 0.78), r.a);
 		}
 		if (bare > 0.07) {
 			vec4 r = steep_layer(world_pos, dx, dy, n, 2.0, zoom / 62.0, bump, stone * bare, close);

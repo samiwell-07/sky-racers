@@ -170,8 +170,8 @@ void fragment() {
 	}
 
 	vec3 light_in = sky_light + sun_light * max(sun_dir.y, 0.0) * 0.32 * (0.25 + 0.75 * lit);
-	vec3 deep = mix(vec3(0.012, 0.05, 0.062), vec3(0.004, 0.02, 0.036), open);
-	vec3 shallow = mix(vec3(0.075, 0.125, 0.1), vec3(0.05, 0.17, 0.16), open);
+	vec3 deep = mix(vec3(0.012, 0.05, 0.062), vec3(0.009, 0.040, 0.066), open);
+	vec3 shallow = mix(vec3(0.075, 0.125, 0.1), vec3(0.05, 0.19, 0.185), open);
 	vec3 body = mix(shallow, deep, 1.0 - exp(-depth * 7.0)) * light_in;
 	// Light shining through the crests.
 	body += vec3(0.02, 0.09, 0.08) * light_in * max(0.0, a.z * 0.6 + b.z * 0.4 - 0.5) * 2.2 * open;

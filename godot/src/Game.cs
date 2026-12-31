@@ -38,6 +38,8 @@ public sealed partial class Game : Node3D
     private GroundHandling wheels = null!;
     private LowFlightView stirred = null!;
     private SonicView sonic = null!;
+    private JetShadow shadow = null!;
+    private LifeView life = null!;
     private CrashView crash = null!;
     private SoundView sound = null!;
     /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
@@ -124,6 +126,7 @@ public sealed partial class Game : Node3D
         wheels = new GroundHandling(world.World.Airfield);
         scene.AddChild(stirred = new LowFlightView(world));
         scene.AddChild(sonic = new SonicView(world.Air));
+        scene.AddChild(life = new LifeView(world));
         scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
@@ -144,10 +147,13 @@ public sealed partial class Game : Node3D
         {
             scene!.RemoveChild(jetView);
             jetView.QueueFree();
+            scene.RemoveChild(shadow);
+            shadow.QueueFree();
         }
         jet = new Aircraft(def);
         jetView = new JetView(def, settings.Look, world.Air);
         scene!.AddChild(jetView);
+        scene.AddChild(shadow = new JetShadow(def.Id, world.Air, world.Ground.GetSurfaceHeight));
         view.JetLength = jetView.Model.Size.Z;
         hud.JetId = def.Id;
         sound.SetJet(def);
@@ -350,6 +356,11 @@ public sealed partial class Game : Node3D
             return;
         }
         jet.WorldPoints(points);
+        if (jet.Position.Y < world.World.Config.WaterLevel + 45 && life.Hits(ToGodot(jet.Position)))
+        {
+            Crash(CrashReason.Building);
+            return;
+        }
         Impact hit = impacts.Apply(world.Collision.Check(points), jet);
         if (hit.Kind == ImpactKind.Crash || hit.Destroyed) Crash(hit.Reason);
         else if (hit.Kind == ImpactKind.Damage)
@@ -508,6 +519,8 @@ public sealed partial class Game : Node3D
         Transform3D pose = jetView.Model.Root.GlobalTransform;
         if (respawn <= 0 && sonic.Refresh(t, pose, jetView.Model.Size.Z, jetView.Model.SunShare, dt)) Boom(pose, agl);
         sonic.Visible = !inside;
+        JetDesign shape = JetDesign.Get(jet.Definition.Id);
+        shadow.Refresh(respawn > 0 ? null : pose, (float)(shape.Length / 2 - shape.Center), agl, jetView.Model.SunShare);
         post.Heat(jetView.Exhaust, pose * new Vector3(0, 0, jetView.Model.Size.Z * 0.5f + 11), 1.7f, inside || respawn > 0 ? 0 : jetView.Heat);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
@@ -519,6 +532,7 @@ public sealed partial class Game : Node3D
         view.Camera.Near = inside ? 0.4f : 1;
         post.SharpDistance = inside ? 14 : 20 + jetView.Model.Size.Z * 1.3f;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
+        life.Refresh(view.Camera.GlobalPosition, respawn > 0 ? null : pose.Origin, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 
@@ -582,6 +596,7 @@ public sealed partial class Game : Node3D
         weather.Tick(dt);
         post.SharpDistance = 60;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
+        life.Refresh(view.Camera.GlobalPosition, null, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 }

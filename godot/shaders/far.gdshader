@@ -39,7 +39,7 @@ void fragment() {
 	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + sun_light * (clamp(dot(n, sun_dir), 0.0, 1.0) + max(sun_dir.y, 0.0) * 0.05) * lit;
 	vec3 seen = land * light;
 	if (sea > 0.0) {
-		vec3 water = mix(vec3(0.05, 0.15, 0.14), vec3(0.004, 0.02, 0.036), 1.0 - exp(-info.a * 7.0)) * (sky_light + sun_light * max(sun_dir.y, 0.0) * 0.32 * lit);
+		vec3 water = mix(vec3(0.05, 0.17, 0.165), vec3(0.009, 0.040, 0.066), 1.0 - exp(-info.a * 7.0)) * (sky_light + sun_light * max(sun_dir.y, 0.0) * 0.32 * lit);
 		vec3 r = vec3(-view.x, abs(view.y) + 0.12, -view.z), h = normalize(sun_dir + view);
 		water = mix(water, air_color(normalize(r)), 0.02 + 0.70 * pow(1.0 - clamp(view.y, 0.0, 1.0), 5.0));
 		// The sun on a rough sea, spread out wide.
