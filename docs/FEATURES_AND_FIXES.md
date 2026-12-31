@@ -71,10 +71,10 @@ From the "six prompts" reel. Built in Godot only.
 | V-18 | Anamorphic lens: a wide streak and soft reflections when looking toward the sun or bright lamps | Copilot | Done | V-06 | `godot/shaders/` | It shows only for very bright light, hides behind mountains, and can be turned off |
 | V-19 | Better menus, hangar and on-screen instruments | Copilot | Done | G-09, G-10 | `godot/src/Menu/`, `godot/src/Hud/` | Every screen shares one clear style and is easy to use with mouse, keyboard and controller |
 | V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Done | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
-| V-21 | More realistic world: ground, coasts, sky and light | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
+| V-21 | More realistic world: ground, coasts, sky and light | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
 | V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Done | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
 | V-23 | Rain and thunderstorms: streaks in the air, drops on the canopy, wet runway, lightning and thunder | Copilot | Done | V-05, G-11 | `godot/src/Effects/`, `godot/shaders/` | Rain can be chosen before a flight, shows in both views, and costs nothing when it is off |
-| V-24 | An air base beside the runway (hangars, tower, parked jets, radar, windsock) and airliners with contrails high above | Copilot | Claimed | V-20, V-21 | `godot/src/World/` | The start of a flight looks like a real base, jets hit what they see, and the frame time stays close to today's |
+| V-24 | An air base beside the runway (hangars, tower, parked jets, radar, windsock) and airliners with contrails high above | Copilot | Done | V-20, V-21 | `godot/src/World/` | The start of a flight looks like a real base, jets hit what they see, and the frame time stays close to today's |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.

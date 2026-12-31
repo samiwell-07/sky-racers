@@ -33,6 +33,9 @@ public sealed partial class LifeView : Node3D
     private readonly (ArrayMesh Hull, ArrayMesh Wake, Vector3 Half, double Speed, double Circle)[] kinds;
     private readonly Dictionary<(int, int), Ship?> ships = new();
     private readonly Dictionary<(int, int), Flock?> flocks = new();
+    /// <summary>Airliners on their routes, far above everything.</summary>
+    private readonly List<(Node3D Node, double Lane, double Y, double Offset, bool East)> liners = new();
+    private readonly ShaderMaterial trail;
     private readonly MultiMeshInstance3D birds;
     private readonly Random random = new(5);
     private readonly float[] beat = new float[BirdsPerFlock * Flocks], lag = new float[BirdsPerFlock * Flocks], wide = new float[BirdsPerFlock * Flocks], high = new float[BirdsPerFlock * Flocks];
@@ -61,6 +64,17 @@ public sealed partial class LifeView : Node3D
             MaterialOverride = feathers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 4000,
         };
         AddChild(birds);
+        trail = world.Air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/contrail.gdshader") });
+        trail.SetShaderParameter("noise_map", Noise.Texture);
+        ArrayMesh liner = Airliner(), line = Contrail();
+        for (int i = 0; i < 4; i++)
+        {
+            var node = new Node3D();
+            node.AddChild(new MeshInstance3D { Mesh = liner, MaterialOverride = paint, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            node.AddChild(new MeshInstance3D { Mesh = line, MaterialOverride = trail, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            AddChild(node);
+            liners.Add((node, (i - 1.5) * 7500 + 3000 * random.NextDouble(), 9400 + i * 420, random.NextDouble(), i % 2 == 0));
+        }
         for (int i = 0; i < beat.Length; i++) (beat[i], lag[i], wide[i], high[i]) = (random.NextSingle(), random.NextSingle(), random.NextSingle() - 0.5f, random.NextSingle() - 0.5f);
     }
 
@@ -135,6 +149,7 @@ public sealed partial class LifeView : Node3D
     {
         var text = new System.Text.StringBuilder();
         foreach (Ship? s in ships.Values) if (s is not null) text.Append($"ship {s.Half.Z * 2:0} m at {s.Node.Position.X:0},{s.Node.Position.Z:0}; ");
+        foreach (var l in liners) text.Append($"airliner at {l.Node.Position}; ");
         foreach (Flock? f in flocks.Values) if (f is not null) text.Append($"birds at {f.X:0},{f.Y:0},{f.Z:0}; ");
         return text.ToString();
     }
@@ -201,11 +216,26 @@ public sealed partial class LifeView : Node3D
         feathers.SetShaderParameter("now", (float)(time % 600));
         Sail(eye);
         Fly(eye, jet, dt);
+        Cruise(eye);
+    }
+
+    /// <summary>Each airliner follows a straight airway that comes back every 54 km, at 240 m/s.</summary>
+    private void Cruise(Vector3 eye)
+    {
+        const double loop = 54000, spread = 31000;
+        double Near(double v, double around, double every) => around + ((v - around) % every + every * 1.5) % every - every / 2;
+        foreach (var (node, lane, y, offset, east) in liners)
+        {
+            double along = Near((offset * loop + time * 240) * (east ? 1 : -1), eye.X, loop), side = Near(lane, eye.Z, spread);
+            node.Position = new Vector3((float)along, (float)y, (float)side);
+            node.Rotation = new Vector3(0, east ? -Mathf.Pi / 2 : Mathf.Pi / 2, 0);
+            node.Visible = Math.Abs(along - eye.X) < 26000;
+        }
     }
 
     public override void _ExitTree()
     {
-        foreach (ShaderMaterial m in new[] { paint, foam, feathers }) world.Air.Unregister(m);
+        foreach (ShaderMaterial m in new[] { paint, foam, feathers, trail }) world.Air.Unregister(m);
     }
 
     // ------------------------------------------------------------------ shapes; the bow points to -Z
@@ -311,6 +341,62 @@ public sealed partial class LifeView : Node3D
         }
         Sail(new Vector3(0, 2.9f, -0.6f), new Vector3(0, 18, -0.6f), new Vector3(0.9f, 2.9f, 6));
         Sail(new Vector3(0, 2.0f, -7.0f), new Vector3(0, 16, -1.0f), new Vector3(1.2f, 2.3f, 0.6f));
+        return w.Build();
+    }
+
+    private static ArrayMesh Airliner()
+    {
+        var w = new MeshWriter();
+        Color white = new(0.72f, 0.73f, 0.74f), grey = new(0.42f, 0.44f, 0.46f), blue = new(0.03f, 0.09f, 0.26f);
+        (float Z, float R, float Y)[] body = { (-32, 0.2f, -0.4f), (-30.5f, 1.4f, -0.2f), (-27, 2.6f, 0), (-22, 3.0f, 0), (14, 3.0f, 0), (24, 1.9f, 0.7f), (32, 0.4f, 1.5f) };
+        const int sides = 12;
+        for (int i = 0; i < body.Length - 1; i++)
+        {
+            for (int k = 0; k < sides; k++)
+            {
+                float a = k * Mathf.Tau / sides, b = (k + 1) * Mathf.Tau / sides;
+                Vector3 P(float angle, (float Z, float R, float Y) s) => new(Mathf.Cos(angle) * s.R, s.Y + Mathf.Sin(angle) * s.R, s.Z);
+                w.Quad(P(a, body[i]), P(b, body[i]), P(b, body[i + 1]), P(a, body[i + 1]), Mathf.Sin((a + b) / 2) < -0.4f ? grey : white, new Vector3(0, 0, (body[i].Z + body[i + 1].Z) / 2));
+            }
+        }
+        void Flat(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float thick, Color color)
+        {
+            Vector3 n = (b - a).Cross(d - a).Normalized() * thick / 2;
+            w.Box(stackalloc[] { a - n, b - n, c - n, d - n, a + n, b + n, c + n, d + n }, color);
+        }
+        foreach (int s in new[] { 1, -1 })
+        {
+            Flat(new(s * 2, -1.2f, -9), new(s * 30, 1.6f, 9), new(s * 30, 1.6f, 11.5f), new(s * 2, -1.2f, 6), 0.7f, grey);
+            Flat(new(s * 0.5f, 1.6f, 24), new(s * 11, 2.3f, 30.5f), new(s * 11, 2.3f, 32.5f), new(s * 0.5f, 1.6f, 30), 0.4f, grey);
+            Block(w, s * 10, -3.6f, -7, 2.8f, 2.8f, 6, white);
+        }
+        Flat(new(0, 2, 21), new(0, 11.5f, 29), new(0, 11.5f, 33), new(0, 2, 30), 0.5f, blue);
+        return w.Build();
+    }
+
+    /// <summary>Two trails, 13 km long and widening, each as a cross of a flat and an upright ribbon.</summary>
+    private static ArrayMesh Contrail()
+    {
+        var w = new MeshWriter();
+        const float length = 13000;
+        float[] at = { 0, 0.01f, 0.03f, 0.08f, 0.18f, 0.35f, 0.6f, 1 };
+        foreach (int s in new[] { 1, -1 })
+        {
+            foreach (bool upright in new[] { false, true })
+            {
+                for (int i = 0; i < at.Length - 1; i++)
+                {
+                    (Vector3 A, Vector3 B) Row(float t)
+                    {
+                        float half = 2 + 46 * Mathf.Sqrt(t), x = s * (10 + 14 * Mathf.Sqrt(t)), z = 14 + t * length;
+                        return upright ? (new(x, -half * 0.7f, z), new(x, half * 0.7f, z)) : (new(x - half, 0, z), new(x + half, 0, z));
+                    }
+                    var (a, b) = Row(at[i]);
+                    var (c, d) = Row(at[i + 1]);
+                    foreach (var (p, uv) in new[] { (a, new Vector2(0, at[i])), (b, new Vector2(1, at[i])), (d, new Vector2(1, at[i + 1])), (a, new Vector2(0, at[i])), (d, new Vector2(1, at[i + 1])), (c, new Vector2(0, at[i + 1])) }) w.Add(p, Vector3.Up, Colors.White, uv);
+                }
+            }
+        }
         return w.Build();
     }
 

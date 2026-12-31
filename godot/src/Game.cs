@@ -41,6 +41,7 @@ public sealed partial class Game : Node3D
     private JetShadow shadow = null!;
     private LifeView life = null!;
     private StormView storm = null!;
+    private BaseView airbase = null!;
     private CrashView crash = null!;
     private SoundView sound = null!;
     /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
@@ -128,6 +129,7 @@ public sealed partial class Game : Node3D
         scene.AddChild(stirred = new LowFlightView(world));
         scene.AddChild(sonic = new SonicView(world.Air));
         scene.AddChild(life = new LifeView(world));
+        scene.AddChild(airbase = new BaseView(world));
         scene.AddChild(storm = new StormView(world, post, view.Camera) { Thunder = (loud, pitch) => sound.Play("thunder", loud, pitch) });
         scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
@@ -367,7 +369,7 @@ public sealed partial class Game : Node3D
         }
         jet.WorldPoints(points);
         Clockwork.Stop("physics", started);
-        if (jet.Position.Y < world.World.Config.WaterLevel + 45 && life.Hits(ToGodot(jet.Position)))
+        if (airbase.Hits(points) || jet.Position.Y < world.World.Config.WaterLevel + 45 && life.Hits(ToGodot(jet.Position)))
         {
             Crash(CrashReason.Building);
             return;
@@ -553,6 +555,7 @@ public sealed partial class Game : Node3D
         long began = Clockwork.Start();
         life.Refresh(view.Camera.GlobalPosition, respawn > 0 ? null : pose.Origin, dt);
         Clockwork.Stop("life", began);
+        airbase.Refresh(ToGodot(weather.Wind), dt);
         float dim = Math.Max(world.Air.Night, (float)MathUtil.Smoothstep(1.2, 0.3, world.Air.SunLight.X + world.Air.SkyLight.X));
         world.Air.SetLandingLight(pose * new Vector3(0, -1.1f, -(float)shape.Center * 0.45f), (pose.Basis * new Vector3(0, -0.10f, -1)).Normalized(), respawn <= 0 && jetView.LightsOn && jet.GearDeploy > 0.6 ? dim * 8f : 0);
         storm.Refresh(view.Camera, respawn > 0 ? Vector3.Zero : ToGodot(jet.Flight.State.Velocity), dt);
@@ -625,6 +628,7 @@ public sealed partial class Game : Node3D
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         life.Refresh(view.Camera.GlobalPosition, null, dt);
         storm.Refresh(view.Camera, Vector3.Zero, dt);
+        airbase.Refresh(ToGodot(weather.Wind), dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 }

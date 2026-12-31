@@ -18,6 +18,7 @@ namespace SkyRacers;
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --wind, --blur, --quality, --smooth fps   set the scene
+///   --base x,y,z                        start here, measured from the middle of the runway
 ///   --river height, --city height [--out radii], --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
 ///   --hitches ms                       with --shot: say what the game did in frames slower than this
@@ -111,6 +112,12 @@ public sealed partial class Game
         if (Numbers("at") is { } p) (at.X, at.Y, at.Z) = (p[0], p[1], p[2]);
         if (options.ContainsKey("city") && world.World.CitiesNear(at.X, at.Z, 30000).OrderBy(c => MathUtil.Hypot(c.X - at.X, c.Z - at.Z) - c.Radius * 3).FirstOrDefault() is { } city)
             at = (city.X, city.GroundY + Number("city", 60), city.Z + city.Radius * Number("out", 1), 0, false);
+        if (Numbers("base") is { } b)
+        {
+            // Seen from this place, measured from the middle of the runway.
+            RunwayRect a = world.World.Airfield;
+            return (a.X + b[0], a.Height + b[1], a.Z + b[2], Number("yaw", 0) * MathUtil.Deg2Rad, false);
+        }
         if (options.ContainsKey("runway"))
         {
             RunwayRect r = world.World.Airfield;

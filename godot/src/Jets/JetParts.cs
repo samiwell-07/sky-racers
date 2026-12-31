@@ -35,14 +35,14 @@ public sealed partial class JetBuilder
     /// A wing with a real airfoil: round in front, sharp at the back, thinner toward the tip.
     /// `place` turns (span, chord, height) into a point; `cut` shortens the chord to make room for flaps.
     /// </summary>
-    private static void Airfoil(MeshWriter w, (double X, double Z)[] outline, double thickness, Func<double, double, double, Vector3> place, Color color, Func<double, double>? cut = null, IEnumerable<double>? breaks = null)
+    private void Airfoil(MeshWriter w, (double X, double Z)[] outline, double thickness, Func<double, double, double, Vector3> place, Color color, Func<double, double>? cut = null, IEnumerable<double>? breaks = null)
     {
         double min = outline.Min(p => p.X), max = outline.Max(p => p.X);
-        var stations = outline.Select(p => p.X).Concat(breaks ?? Array.Empty<double>()).Concat(Enumerable.Range(0, 11).Select(i => min + (max - min) * i / 10)).Where(x => x >= min && x <= max).Distinct().OrderBy(x => x).ToList();
+        var stations = outline.Select(p => p.X).Concat(breaks ?? Array.Empty<double>()).Concat(Enumerable.Range(0, coarse ? 3 : 11).Select(i => min + (max - min) * i / (coarse ? 2 : 10))).Where(x => x >= min && x <= max).Distinct().OrderBy(x => x).ToList();
         for (int i = stations.Count - 2; i > 0; i--) if (stations[i + 1] - stations[i] < 0.006) stations.RemoveAt(i);
         stations[0] = min + 1e-4;
         stations[^1] = max - 1e-4;
-        const int chord = 9;
+        int chord = coarse ? 4 : 9;
         double root = stations.Take(3).Max(x => Edges(outline, x).Back - Edges(outline, x).Front);
         Vector3 At(int i, int j, int half)
         {
@@ -220,7 +220,7 @@ public sealed partial class JetBuilder
         }
         // Painted ring that comes out of the body, then two rows of overlapping metal petals.
         Round(paint, e.X, e.Y, new[] { (r * 0.90, end - 3.4), (r * 1.05, end - 2.2), (r * 1.06, end - 1.2), (r * 1.0, end - 0.80) }, Plain, around: 36);
-        const int petals = 20;
+        int petals = coarse ? 10 : 20;
         for (int k = 0; k < petals; k++)
         {
             double a0 = Math.PI * 2 * k / petals, a1 = Math.PI * 2 * (k + 0.96) / petals, lift = k % 2 == 0 ? 1.0 : 0.972;

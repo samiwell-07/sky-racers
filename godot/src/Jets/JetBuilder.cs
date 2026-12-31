@@ -91,14 +91,18 @@ public sealed partial class JetBuilder
 
     private static readonly Color Plain = Colors.White, Moving = new(1, 1, 1, 0.9f), Metal = new(0.40f, 0.38f, 0.36f, 0), Lip = new(0.29f, 0.27f, 0.26f, 0), Burnt = new(0.17f, 0.145f, 0.13f, 0), Hollow = new(0.10f, 0.10f, 0.105f);
 
-    private JetBuilder(JetDesign design, AirView air)
+    /// <summary>For parked and distant jets: a seventh of the triangles.</summary>
+    private readonly bool coarse;
+
+    private JetBuilder(JetDesign design, AirView air, bool coarse)
     {
+        this.coarse = coarse;
         d = design;
         this.air = air;
         body = new SectionCurve(design.Body);
     }
 
-    public static JetModel Build(JetDefinition jet, JetLook look, AirView air, float ghost = 1) => new JetBuilder(JetDesign.Get(jet.Id), air).Make(jet, look, ghost);
+    public static JetModel Build(JetDefinition jet, JetLook look, AirView air, float ghost = 1, bool coarse = false) => new JetBuilder(JetDesign.Get(jet.Id), air, coarse).Make(jet, look, ghost);
 
     private ShaderMaterial Material(string shader, params (string Name, Variant Value)[] values)
     {
@@ -213,6 +217,7 @@ public sealed partial class JetBuilder
     /// <param name="grow">Scales the slices, for walls inside or around others.</param>
     private void Loft(MeshWriter w, SectionCurve curve, double from, double to, Color color, int side = 1, Func<double, double, double, double>? shift = null, double grow = 1, bool inside = false, int between = 3, int cols = 14)
     {
+        if (coarse) (between, cols) = (between / 3, cols / 2);
         List<double> rows = curve.Rows(between, from, to);
         Vector3 At(double f, double a)
         {
@@ -240,7 +245,9 @@ public sealed partial class JetBuilder
     }
 
     /// <summary>A round part along the jet from (radius, F) pairs.</summary>
-    private void Round(MeshWriter w, double x, double y, (double R, double F)[] line, Color color, bool inside = false, int around = 28, double flatY = 1) =>
+    private void Round(MeshWriter w, double x, double y, (double R, double F)[] line, Color color, bool inside = false, int around = 28, double flatY = 1)
+    {
+        if (coarse) around = Math.Max(5, around / 3);
         Sheet(w, line.Length, around + 1, (i, j) =>
         {
             double a = Math.PI * 2 * j / around;
@@ -250,14 +257,18 @@ public sealed partial class JetBuilder
             Vector3 n = V(Math.Cos(a) * Math.Cos(lean), Math.Sin(a) * Math.Cos(lean) / flatY, Math.Sin(lean)).Normalized();
             return new Point(V(x + Math.Cos(a) * line[i].R, y + Math.Sin(a) * line[i].R * flatY, Z(line[i].F)), inside ? -n : n);
         }, color);
+    }
 
-    private static void Ellipsoid(MeshWriter w, Vector3 center, Vector3 half, Color c, int around, int along) =>
+    private void Ellipsoid(MeshWriter w, Vector3 center, Vector3 half, Color c, int around, int along)
+    {
+        if (coarse) (around, along) = (around / 2, along / 2);
         Sheet(w, along + 1, around + 1, (i, j) =>
         {
             double a = Math.PI * i / along, b = Math.PI * 2 * j / around;
             Vector3 u = V(Math.Sin(a) * Math.Cos(b), Math.Sin(a) * Math.Sin(b), Math.Cos(a));
             return new Point(center + u * half, (u / half).Normalized());
         }, c);
+    }
 
     // ------------------------------------------------------------------ body and intakes
 

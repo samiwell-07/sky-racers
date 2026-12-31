@@ -51,6 +51,8 @@ public sealed partial class WorldView : Node3D
     /// <summary>The water's material, for what happens on its surface.</summary>
     public ShaderMaterial Water => water;
 
+    private StandardMaterial3D edgeLamps = null!;
+    private float lampPower = 2.2f;
     private readonly Node3D runway;
     public bool RunwayVisible { set => runway.Visible = value; }
     public Horizon Horizon { get; } = new();
@@ -100,6 +102,10 @@ public sealed partial class WorldView : Node3D
         long t = Clockwork.Start();
         MakeSea(wind);
         Clockwork.Stop("sea", t);
+        // Turned up in the dark, as on a real runway.
+        float power = 2.2f + 7 * Air.Night;
+        if (Math.Abs(power - lampPower) > 0.05f) edgeLamps.AlbedoColor = new Color(power, power, power);
+        lampPower = power;
         double angle = toward * MathUtil.Deg2Rad;
         water.SetShaderParameter("wind_dir", new Vector2((float)Math.Sin(angle), (float)-Math.Cos(angle)));
         time = (time + dt) % 3600;
@@ -162,7 +168,7 @@ public sealed partial class WorldView : Node3D
         var node = new Node3D { Position = new Vector3((float)r.X, (float)r.Height + 0.06f, (float)r.Z) };
         node.AddChild(new MeshInstance3D { Mesh = w.Build(material), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         // Edge lights: white along the sides, green and red at the ends.
-        var lamps = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new SphereMesh { Radius = 0.28f, Height = 0.5f, RadialSegments = 6, Rings = 3 } };
+        var lamps = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = new SphereMesh { Radius = 0.36f, Height = 0.6f, RadialSegments = 6, Rings = 3 } };
         int rows = (int)(half * 2 / 60) + 1;
         lamps.InstanceCount = rows * 2 + 24;
         int at = 0;
@@ -177,7 +183,7 @@ public sealed partial class WorldView : Node3D
             Light((i - 5.5) * 4, half + 3, new Color(0.2f, 1, 0.35f));
             Light((i - 5.5) * 4, -half - 3, new Color(1, 0.15f, 0.1f));
         }
-        node.AddChild(new MultiMeshInstance3D { Multimesh = lamps, MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, AlbedoColor = new Color(2.2f, 2.2f, 2.2f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        node.AddChild(new MultiMeshInstance3D { Multimesh = lamps, MaterialOverride = edgeLamps = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, AlbedoColor = new Color(2.2f, 2.2f, 2.2f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         return node;
     }
 

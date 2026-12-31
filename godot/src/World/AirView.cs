@@ -221,12 +221,12 @@ public sealed partial class AirView : Node3D
             table[i + 1] += dark.Y;
             table[i + 2] += dark.Z;
         }
-        skyLight += dark * 2.2f;
+        skyLight += dark * 3.0f;
         Vector3 toLight = SunDirection;
         if (Night > 0.5f)
         {
             // Moonlight from the opposite side.
-            sunLight = new Vector3(0.10f, 0.13f, 0.20f) * Night;
+            sunLight = new Vector3(0.20f, 0.25f, 0.36f) * Night;
             toLight = new Vector3(-SunDirection.X, 0.55f, -SunDirection.Z).Normalized();
             SunDirection = toLight;
         }
@@ -245,7 +245,7 @@ public sealed partial class AirView : Node3D
         Environment.AmbientLightEnergy = ambient;
         // Like a camera: open the lens at sunset, close it at noon.
         double light = 0.35 * Luma(sunLight) * Math.Max(0.12, toLight.Y) + Luma(skyLight);
-        Environment.TonemapExposure = (float)Math.Clamp(1.12 * Math.Pow(light, -0.62), 0.5, 4.5);
+        Environment.TonemapExposure = (float)Math.Clamp(1.12 * Math.Pow(light, -0.62), 0.5, 5.5);
         skyMaterial.SetShaderParameter("night", Night);
         if (ground is not null) CastShade();
         foreach (ShaderMaterial m in materials) Apply(m);
