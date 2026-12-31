@@ -73,6 +73,7 @@ From the "six prompts" reel. Built in Godot only.
 | V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Done | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
 | V-21 | More realistic world: ground, coasts, sky and light | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
 | V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Done | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
+| V-23 | Rain and thunderstorms: streaks in the air, drops on the canopy, wet runway, lightning and thunder | Copilot | Claimed | V-05, G-11 | `godot/src/Effects/`, `godot/shaders/` | Rain can be chosen before a flight, shows in both views, and costs nothing when it is off |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.
@@ -97,7 +98,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | ID | Problem | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
-| F-02 | River banks look like a zigzag up close | - | Open | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
+| F-02 | River banks look like a zigzag up close | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
 | F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 | F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |
 

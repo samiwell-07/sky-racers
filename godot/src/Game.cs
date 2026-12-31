@@ -191,9 +191,9 @@ public sealed partial class Game : Node3D
         Viewport port = GetViewport();
         (float pixels, int cloudRows, int cloudSteps, int shadow, double detail, double trees) = settings.Quality switch
         {
-            Quality.Low => (0.67f, 160, 16, 1024, 0.7, 2600),
-            Quality.High => (1f, 324, 30, 4096, 1.3, 5200),
-            _ => (0.85f, 216, 22, 2048, 0.85, 3800),
+            Quality.Low => (0.67f, 180, 16, 1024, 0.7, 2600),
+            Quality.High => (1f, 400, 32, 4096, 1.3, 5200),
+            _ => (0.85f, 288, 24, 2048, 0.85, 3800),
         };
         pace.Full = pixels;
         pace.Goal = settings.SmoothGoal;
