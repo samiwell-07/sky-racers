@@ -50,7 +50,7 @@ public sealed partial class FlightHud : Control
         Font f = font ?? Ink.Font;
         const float w = 700;
         var at = new Vector2(a switch { HorizontalAlignment.Center => x - w / 2, HorizontalAlignment.Right => x - w, _ => x }, y + size * 0.36f);
-        DrawStringOutline(f, at, s, a, w, size, 5, new Color(0, 0.02f, 0.02f, 0.42f * c.A));
+        DrawStringOutline(f, at, s, a, w, size, 5, new Color(0, 0.02f, 0.02f, 0.62f * c.A));
         DrawString(f, at, s, a, w, size, c);
     }
 
@@ -79,14 +79,15 @@ public sealed partial class FlightHud : Control
             DrawSetTransform(new Vector2(0, size.Y * (1 - scale)), 0, Vector2.One * scale);
             if (settings.ShowRadar) Radar(new Vector2(168, size.Y - 164), 124);
             DrawSetTransform(size * (1 - scale), 0, Vector2.One * scale);
-            Status(size - new Vector2(150, 130));
+            Status(size - new Vector2(168, 132));
         }
         DrawSetTransform(new Vector2(mid.X * (1 - scale), 0), 0, Vector2.One * scale);
         TopLines(new Vector2(mid.X, InCockpit ? 40 : 128));
         DrawSetTransform(Vector2.Zero);
         Warnings(mid);
         if (messageLeft > 0) Text(mid.X, size.Y * 0.30f, message, 40, Ui.Text with { A = (float)Math.Min(1, messageLeft * 2) }, font: Ui.Bold);
-        if (ShowHelp) Help(mid);
+        Guidance(mid, size.Y - 150);
+        if (ShowHelp) KeyCard.Paint(this, controls, mid - KeyCard.Measure(controls) / 2);
     }
 
     /// <summary>Lines at real angles, so they lie exactly on the horizon outside.</summary>
@@ -144,34 +145,49 @@ public sealed partial class FlightHud : Control
     /// <summary>The next gate's place in the world.</summary>
     public Vector3? NextGate { get; set; }
 
-    private void Values(Vector2 mid)
+    /// <summary>A soft dark patch behind numbers, so that they can be read over snow and clouds.</summary>
+    private void Backing(Rect2 r, bool fadeRight)
     {
-        void Frame(float x, float w, string name, string value, bool rightSide)
-        {
-            var r = new Rect2(x, mid.Y - 24, w, 48);
-            DrawRect(r, Shade);
-            float edge = rightSide ? r.Position.X : r.End.X, s = rightSide ? 1 : -1;
-            DrawPolyline(new[] { new Vector2(edge + s * 14, r.Position.Y), new Vector2(edge, r.Position.Y), new Vector2(edge, mid.Y - 7), new Vector2(edge - s * 9, mid.Y), new Vector2(edge, mid.Y + 7), new Vector2(edge, r.End.Y), new Vector2(edge + s * 14, r.End.Y) }, Main, 2, true);
-            Text(rightSide ? r.End.X - 10 : r.End.X - 14, mid.Y, value, 38, Main, HorizontalAlignment.Right, Ui.Bold);
-            Text(rightSide ? r.End.X : r.Position.X + 2, r.Position.Y - 13, name, 17, Dim, rightSide ? HorizontalAlignment.Right : HorizontalAlignment.Left);
-        }
-        float l = mid.X - 470, r2 = mid.X + 340;
-        Frame(l, 130, "SPEED  KM/H", d.KmH.ToString("0"), false);
-        Frame(r2, 130, "ALTITUDE  M", d.Altitude.ToString("0"), true);
-        // Under the speed: throttle.
-        float y = mid.Y + 42;
-        DrawRect(new Rect2(l, y, 130, 7), Shade);
-        DrawRect(new Rect2(l, y, 130 * (float)d.Throttle, 7), d.Afterburner ? Amber : Main);
-        DrawRect(new Rect2(l + 130 * 0.85f, y - 3, 2, 13), Dim);
-        Text(l, y + 24, $"THR {d.Throttle * 100:0}%", 18, d.Afterburner ? Amber : Main, HorizontalAlignment.Left);
-        if (d.Afterburner) Text(l + 130, y + 24, "A/B", 18, Amber, HorizontalAlignment.Right);
-        Text(l, y + 48, $"G {d.G:0.0}", 18, Math.Abs(d.G) > 6 ? Amber : Main, HorizontalAlignment.Left);
-        Text(l + 130, y + 48, $"AOA {d.Aoa:0}°", 18, Dim, HorizontalAlignment.Right);
-        // Under the altitude: height over ground and climb.
-        Text(r2 + 130, y + 2, $"GND {Math.Max(0, d.Agl):0}", 20, d.Agl < 30 && !d.Grounded ? Amber : Main, HorizontalAlignment.Right);
-        Text(r2 + 130, y + 26, $"{d.Climb:+0;-0;0} M/S", 18, Dim, HorizontalAlignment.Right);
+        Color dark = new(0, 0.035f, 0.04f, 0.50f), none = dark with { A = 0.10f };
+        DrawPolygon(new[] { r.Position, new Vector2(r.End.X, r.Position.Y), r.End, new Vector2(r.Position.X, r.End.Y) }, fadeRight ? new[] { dark, none, none, dark } : new[] { none, dark, dark, none });
     }
 
+    private void Values(Vector2 mid)
+    {
+        const float w = 176;
+        float l = mid.X - 500, r = mid.X + 324, y = mid.Y;
+        // Speed on the left.
+        Backing(new Rect2(l - 14, y - 58, w + 28, 172), true);
+        DrawRect(new Rect2(l - 14, y - 58, 3, 172), d.Afterburner ? Amber : Main);
+        Text(l + 4, y - 40, "SPEED", 16, Dim, HorizontalAlignment.Left);
+        Text(l + w - 4, y - 40, "KM/H", 16, Dim, HorizontalAlignment.Right);
+        Text(l + w - 4, y - 8, d.KmH.ToString("0"), 46, Main, HorizontalAlignment.Right, Ui.Bold);
+        Text(l + 4, y + 30, "MACH", 17, Dim, HorizontalAlignment.Left);
+        Text(l + w - 4, y + 30, d.Mach.ToString("0.00"), 27, d.Mach >= 1 ? Amber : Main, HorizontalAlignment.Right, Ui.Bold);
+        DrawRect(new Rect2(l + 4, y + 52, w - 8, 7), new Color(1, 1, 1, 0.16f));
+        DrawRect(new Rect2(l + 4, y + 52, (w - 8) * (float)d.Throttle, 7), d.Afterburner ? Amber : Main);
+        DrawRect(new Rect2(l + 4 + (w - 8) * 0.85f, y + 49, 2, 13), Dim);
+        Text(l + 4, y + 76, d.Afterburner ? "AFTERBURNER" : $"THRUST {d.Throttle * 100:0}%", 16, d.Afterburner ? Amber : Dim, HorizontalAlignment.Left);
+        bool heavy = Math.Abs(d.G) > 6;
+        Text(l + 4, y + 99, $"{d.G:0.0} G", heavy ? 24 : 19, heavy ? Amber : Main, HorizontalAlignment.Left, Ui.Bold);
+        Text(l + w - 4, y + 99, $"AOA {d.Aoa:0}°", 17, Dim, HorizontalAlignment.Right);
+        // Height on the right.
+        Backing(new Rect2(r - 14, y - 58, w + 28, 172), false);
+        DrawRect(new Rect2(r + w + 11, y - 58, 3, 172), Main);
+        Text(r + 4, y - 40, "ALTITUDE", 16, Dim, HorizontalAlignment.Left);
+        Text(r + w - 4, y - 40, "M", 16, Dim, HorizontalAlignment.Right);
+        Text(r + w - 4, y - 8, d.Altitude.ToString("0"), 46, Main, HorizontalAlignment.Right, Ui.Bold);
+        bool low = d.Agl < 40 && !d.Grounded;
+        Text(r + 4, y + 30, "GROUND", 17, Dim, HorizontalAlignment.Left);
+        Text(r + w - 4, y + 30, $"{Math.Max(0, d.Agl):0}", 27, low ? Amber : Main, HorizontalAlignment.Right, Ui.Bold);
+        // Climb: a bar that grows up or down from the middle.
+        float climb = (float)Math.Clamp(d.Climb / 200, -1, 1), bar = (w - 8) / 2, center = r + w / 2;
+        DrawRect(new Rect2(r + 4, y + 52, w - 8, 7), new Color(1, 1, 1, 0.16f));
+        DrawRect(new Rect2(climb < 0 ? center + climb * bar : center, y + 52, Math.Abs(climb) * bar, 7), climb < -0.5f ? Amber : Main);
+        DrawRect(new Rect2(center - 1, y + 49, 2, 13), Dim);
+        Text(r + 4, y + 76, "CLIMB", 16, Dim, HorizontalAlignment.Left);
+        Text(r + w - 4, y + 76, $"{d.Climb:+0;-0;0} M/S", 18, Main, HorizontalAlignment.Right);
+    }
     private void Heading(Vector2 at)
     {
         const float per = 7.5f, half = 210;
@@ -221,23 +237,29 @@ public sealed partial class FlightHud : Control
         Text(at.X + r - 4, at.Y + r + 8, $"{d.RadarRange / 1000:0} KM", 17, Dim, HorizontalAlignment.Right);
     }
 
-    private static readonly Vector2[] Jet = { new(0, -62), new(5, -40), new(7, -19), new(53, 15), new(53, 24), new(9, 21), new(8, 36), new(25, 50), new(25, 57), new(0, 53), new(-25, 57), new(-25, 50), new(-8, 36), new(-9, 21), new(-53, 24), new(-53, 15), new(-7, -19), new(-5, -40), new(0, -62) };
+    /// <summary>The jet being flown, for its outline.</summary>
+    public string JetId { get; set; } = "f16";
 
     private void Status(Vector2 at)
     {
         Color skin = d.Health > 0.7 ? Main : d.Health > 0.35 ? Amber : Red;
-        var outline = new Vector2[Jet.Length];
-        for (int i = 0; i < Jet.Length; i++) outline[i] = at + Jet[i] * 1.12f;
-        DrawColoredPolygon(outline[..^1], skin with { A = 0.13f });
-        DrawPolyline(outline, skin, 2, true);
-        Text(at.X, at.Y + 6, $"{d.Health * 100:0}%", 22, skin, font: Ui.Bold);
-        void Flag(float x, string name, bool on, Color c) => Text(at.X + x, at.Y + 88, name, 18, on ? c : Main with { A = 0.22f });
+        JetSketch jet = JetSketch.Of(JetId);
+        float scale = Math.Min(128 / jet.Size.X, 136 / jet.Size.Y);
+        jet.Draw(this, at + new Vector2(2, 2), scale, new Color(0, 0.02f, 0.02f, 0.55f));
+        jet.Draw(this, at, scale, skin.Darkened(0.35f));
+        if (d.Health < 0.995) Text(at.X, at.Y + 6, $"{d.Health * 100:0}%", 24, Colors.White, font: Ui.Bold);
+        void Flag(float x, string name, bool on, Color c)
+        {
+            var r = new Rect2(at.X + x - 36, at.Y + 78, 72, 24);
+            if (on) DrawStyleBox(Ui.Box(c with { A = 0.85f }, 4), r);
+            else DrawStyleBox(Ui.Box(new Color(0, 0.03f, 0.03f, 0.28f), 4), r);
+            Ui.Write(this, Ui.Bold, at.X + x, at.Y + 90, name, 15, on ? new Color(0, 0.08f, 0.06f) : Main with { A = 0.42f }, HorizontalAlignment.Center, 100);
+        }
         bool moving = d.Gear is > 0.02 and < 0.98;
-        Flag(-66, "GEAR", moving ? d.Time % 0.4 < 0.2 : d.Gear > 0.5, moving ? Amber : Main);
+        Flag(-78, "GEAR", moving ? d.Time % 0.4 < 0.2 : d.Gear > 0.5, moving ? Amber : Main);
         Flag(0, "BRAKE", d.Airbrake, Amber);
-        Flag(66, "LIGHTS", d.Lights, Main);
+        Flag(78, "LIGHTS", d.Lights, Main);
     }
-
     private void TopLines(Vector2 at)
     {
         if (Top.Count == 0) return;
@@ -269,25 +291,19 @@ public sealed partial class FlightHud : Control
         Text(mid.X, mid.Y + 156, warn, 38, Red, font: Ui.Bold);
     }
 
-    private static readonly GameAction[] Keys =
-    {
-        GameAction.NoseDown, GameAction.NoseUp, GameAction.RollLeft, GameAction.RollRight, GameAction.ThrottleUp, GameAction.ThrottleDown, GameAction.Airbrake, GameAction.Gear,
-        GameAction.Lights, GameAction.Camera, GameAction.LookBack, GameAction.RadarZoom, GameAction.Respawn, GameAction.Pause, GameAction.Fullscreen, GameAction.Help,
-    };
+    /// <summary>What to do next, such as during the first takeoff; empty = nothing.</summary>
+    public string Guide { get; set; } = "";
+    private string guide = "";
+    private float guideShown;
 
-    private void Help(Vector2 mid)
+    private void Guidance(Vector2 mid, float bottom)
     {
-        bool pad = controls.PadConnected;
-        float w = pad ? 700 : 560, h = 130 + Keys.Length * 34, x = mid.X - w / 2, y = mid.Y - h / 2;
-        DrawStyleBox(Ui.Box(Ui.Glass with { A = 0.88f }, 8, 0, Ui.Line), new Rect2(x, y, w, h));
-        Ui.Write(this, Ui.Bold, x + 32, y + 42, "CONTROLS", 32, Ui.Text);
-        Ui.Write(this, Ink.Font, x + 32, y + 76, "No rudder: roll, then pull to turn. Move the mouse to look around.", 18, Ui.Soft);
-        for (int i = 0; i < Keys.Length; i++)
-        {
-            float line = y + 118 + i * 34;
-            Ui.Write(this, Ink.Font, x + 32, line, Controls.Labels[Keys[i]], 20, Ui.Soft);
-            Ui.Write(this, Ui.Bold, pad ? x + w - 210 : x + w - 32, line, controls.KeyLabel(Keys[i]), 20, Ui.Text, HorizontalAlignment.Right);
-            if (pad) Ui.Write(this, Ui.Bold, x + w - 32, line, controls.ButtonLabel(Keys[i]), 20, Ui.Accent, HorizontalAlignment.Right);
-        }
+        // Fades out with its old text before a new one comes in.
+        guideShown = Mathf.MoveToward(guideShown, guide == Guide && Guide.Length > 0 ? 1 : 0, (float)GetProcessDeltaTime() * 4);
+        if (guideShown <= 0) guide = Guide;
+        if (guide.Length == 0 || guideShown <= 0) return;
+        float w = Ui.Bold.GetStringSize(guide, fontSize: 24).X + 64;
+        DrawStyleBox(Ui.Box(Ui.Glass with { A = 0.72f * guideShown }, 8, 0, Ui.Accent with { A = 0.7f * guideShown }), new Rect2(mid.X - w / 2, bottom - 26, w, 52));
+        Ui.Write(this, Ui.Bold, mid.X, bottom, guide, 24, Ui.Text with { A = guideShown }, HorizontalAlignment.Center, 1400);
     }
 }

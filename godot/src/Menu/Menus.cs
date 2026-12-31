@@ -225,11 +225,10 @@ public sealed partial class Menus : Control
         box.AddChild(new MenuButton("HANGAR", "Choose your jet, its paint, and your gloves.", () => Open(Screen.Hangar), true));
         box.AddChild(new MenuButton("SETTINGS", "Picture, sound and controls.", () => Open(Screen.Settings), true));
         box.AddChild(new MenuButton("QUIT", "Back to Windows.", () => Quit?.Invoke(), true));
-        Label pilot = Ui.Label($"{settings.PlayerName}  ·  {JetCatalog.Get(settings.JetId).Name}", 22, Ui.Soft);
-        pilot.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight, LayoutPresetMode.KeepSize);
-        pilot.GrowHorizontal = GrowDirection.Begin;
-        pilot.Position -= new Vector2(64, 40);
-        root.AddChild(pilot);
+        var card = new JetCard(JetCatalog.Get(settings.JetId), settings.PlayerName);
+        card.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
+        (card.OffsetLeft, card.OffsetTop, card.OffsetRight, card.OffsetBottom) = (-548, -180, -48, -48);
+        root.AddChild(card);
         return root;
     }
 
@@ -301,6 +300,11 @@ public sealed partial class Menus : Control
         list.AddChild(new MenuButton("START OVER", "Back to where this flight began.", () => Restart?.Invoke(), true));
         list.AddChild(new MenuButton("SETTINGS", "Picture, sound and controls.", () => Open(Screen.Settings), true));
         list.AddChild(new MenuButton("MAIN MENU", "End this flight.", () => Leave?.Invoke(), true));
+        var keys = new KeyCard(controls);
+        keys.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterRight);
+        Vector2 size = KeyCard.Measure(controls);
+        (keys.OffsetLeft, keys.OffsetRight, keys.OffsetTop, keys.OffsetBottom) = (-size.X - 120, -120, -size.Y / 2, size.Y / 2);
+        root.AddChild(keys);
         return root;
     }
 
@@ -312,17 +316,22 @@ public sealed partial class Menus : Control
     {
         var (root, list, foot) = Panel("HANGAR", "", 660);
         JetDefinition jet = JetCatalog.Get(settings.JetId);
+        var strip = new JetStrip(() => settings.JetId, v =>
+        {
+            settings.JetId = v;
+            Show(Screen.Hangar);
+        }) { Preferred = true };
+        strip.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
+        (strip.OffsetLeft, strip.OffsetRight, strip.OffsetTop, strip.OffsetBottom) = (690, -30, -198, -30);
+        root.AddChild(strip);
         void Look(Func<JetLook, JetLook> change)
         {
             settings.Looks[jet.Id] = change(settings.Look);
             ShowJet?.Invoke(jet.Id, settings.Look);
         }
-        list.AddChild(Row.Choice("Jet", "Left and right: the next jet.", JetCatalog.All.Select(j => (j.Id, j.Name)).ToArray(), () => settings.JetId, v =>
-        {
-            settings.JetId = v;
-            Show(Screen.Hangar);
-        }));
-        list.AddChild(Ui.Gap(10));
+        list.AddChild(Ui.Label(jet.Name, jet.Name.Length > 20 ? 31 : 36, Ui.Accent, Ui.Bold));
+        list.AddChild(Ui.Label($"{jet.Country}   ·   first flight {jet.FirstFlight}", 18, Ui.Soft));
+        list.AddChild(Ui.Gap(8));
         Label about = Ui.Label(jet.Description, 20, Ui.Soft, wrap: true);
         about.CustomMinimumSize = new Vector2(0, 84);
         list.AddChild(about);
@@ -385,6 +394,7 @@ public sealed partial class Menus : Control
     {
         private static readonly string[] Tips =
         {
+            "Fly low over water and look back: your jet tears up the sea.", "Break Mach 1 below 5000 m to see the cone of vapor.", "The SR-71 needs height: climb to 20 km, then let it run to Mach 3.", "The A-10 turns best below 500 km/h.", "The F-14 folds its wings back as it gets faster.",
             "Roll first, then pull: that is how a jet turns.", "Slow down before a tight canyon: B opens the airbrake.", "Put the landing gear away after takeoff. It costs speed.",
             "Press C to switch between the cockpit and the view from behind.", "Pulling too hard for too long makes the pilot black out.", "The circle with wings shows where you are really flying to.",
         };

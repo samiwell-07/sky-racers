@@ -47,6 +47,7 @@ public sealed partial class PostView : Node3D
     }
 
     /// <summary>Shows the picture as it is, for measuring.</summary>
+    public bool SmoothEdges { set => post.SetShaderParameter("smooth_edges", value); }
     public bool Plain { set => post.SetShaderParameter("plain", value); }
     /// <summary>The full-screen pass itself, for measuring.</summary>
     public bool Enabled { get => quad.Visible; set => quad.Visible = value; }

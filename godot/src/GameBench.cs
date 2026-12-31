@@ -149,6 +149,8 @@ public sealed partial class Game
             ("sky picture", v => world.Air.Environment.BackgroundMode = v ? Godot.Environment.BGMode.Sky : Godot.Environment.BGMode.Color),
             ("sky for reflections", v => world.Air.Environment.ReflectedLightSource = v ? Godot.Environment.ReflectionSource.Sky : Godot.Environment.ReflectionSource.Disabled),
             ("final pass, own work", v => post.Plain = !v),
+            ("smooth edges", v => post.SmoothEdges = v),
+            ("far land", v => world.Terrain.BaseDistance = v ? 24000 : 15000),
             ("a third of the pixels", v => GetViewport().Scaling3DScale = v ? scale : scale * 0.8165f),
         };
     }

@@ -36,6 +36,7 @@ vec3 view_position(vec2 uv, mat4 inverse_projection) {
 }
 
 uniform bool plain = false;
+uniform bool smooth_edges = true;
 // A shock wave running over the picture: its middle, and how far it got (below 0 = none).
 uniform vec3 pulse = vec3(0.5, 0.5, -1.0);
 // Hot exhaust: where it starts and ends on the screen, how wide it is, and how strongly it shimmers.
@@ -73,6 +74,7 @@ void fragment() {
 	vec3 color = textureLod(screen, uv, 0.0).rgb;
 
 	// Smooths edges: where brightness jumps, average along the edge.
+	if (smooth_edges) {
 	vec2 px = 1.0 / vec2(textureSize(screen, 0));
 	const vec3 LUMA = vec3(0.3, 0.55, 0.15);
 	float m = dot(color, LUMA), nw = dot(textureLod(screen, uv + vec2(-0.5, -0.5) * px, 0.0).rgb, LUMA), ne = dot(textureLod(screen, uv + vec2(0.5, -0.5) * px, 0.0).rgb, LUMA);
@@ -85,6 +87,7 @@ void fragment() {
 		vec3 wide = pair * 0.5 + 0.25 * (textureLod(screen, uv - way * 0.5, 0.0).rgb + textureLod(screen, uv + way * 0.5, 0.0).rgb);
 		float w = dot(wide, LUMA);
 		color = w < least || w > most ? pair : wide;
+	}
 	}
 
 	float moving = smoothstep(sharp_distance, sharp_distance * 1.6, dist);

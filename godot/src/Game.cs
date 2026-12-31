@@ -40,6 +40,10 @@ public sealed partial class Game : Node3D
     private SonicView sonic = null!;
     private CrashView crash = null!;
     private SoundView sound = null!;
+    /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
+    private ColorRect curtain = null!;
+    private double curtainLeft = 0.6, airborne;
+    private bool startedOnGround;
     private double scraping;
     private Vector3 wreckAt, wreckCourse;
     private WorldSpec shownWorld;
@@ -69,6 +73,9 @@ public sealed partial class Game : Node3D
             Changed = ApplySettings, ShowJet = (id, look) => hangar?.Show(id, look), Opened = ScreenOpened, Progress = () => mostPending == 0 ? 0 : 1 - world.Pending / (float)mostPending,
         };
         layer.AddChild(menus);
+        curtain = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore };
+        curtain.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        layer.AddChild(curtain);
         view.View = settings.CockpitView ? View.Cockpit : View.Chase;
         if (StartDevelopment()) return;
         Load(ChosenWorld(), ToMenu);
@@ -142,6 +149,7 @@ public sealed partial class Game : Node3D
         jetView = new JetView(def, settings.Look, world.Air);
         scene!.AddChild(jetView);
         view.JetLength = jetView.Model.Size.Z;
+        hud.JetId = def.Id;
         sound.SetJet(def);
     }
 
@@ -234,6 +242,7 @@ public sealed partial class Game : Node3D
         menus.Close();
         menus.Open(Screen.Main);
         post.Cut();
+        curtainLeft = 0.6;
     }
 
     private void StartFlight()
@@ -256,7 +265,7 @@ public sealed partial class Game : Node3D
         view.Camera.HOffset = 0;
         Spawn();
         Resume();
-        hud.Say(jet.GearDown ? "Full throttle, then pull gently" : "", 5);
+        curtainLeft = 0.6;
     }
 
     private void Resume()
@@ -285,6 +294,8 @@ public sealed partial class Game : Node3D
         var (x, y, z, yaw, ground) = StartPlace();
         jet.Reset(new Vec3(x, y, z), new Quat().SetFromEulerYXZ(0, yaw, 0), ground ? 0 : Number("speed", StartSpeed), ground ? 0 : 0.6, ground);
         wheels.Reset(ground, yaw);
+        startedOnGround = ground;
+        airborne = 0;
         impacts.Reset();
         pilot.Reset();
         respawn = 0;
@@ -371,6 +382,9 @@ public sealed partial class Game : Node3D
 
     public override void _Process(double dt)
     {
+        curtainLeft = Math.Max(0, curtainLeft - Math.Min(dt, 0.05));
+        curtain.Color = new Color(0, 0, 0, phase == Phase.Loading ? 0 : (float)Math.Min(1, curtainLeft / 0.45));
+        curtain.Visible = curtainLeft > 0;
         if (controls.Pressed(GameAction.Fullscreen) && phase == Phase.Flying)
         {
             settings.Fullscreen = !settings.Fullscreen;
@@ -400,6 +414,18 @@ public sealed partial class Game : Node3D
         }
         sound.Refresh(phase == Phase.Flying && respawn <= 0 ? Heard(dt) : null, dt);
         Develop(dt);
+    }
+
+    /// <summary>Talks the pilot through a takeoff, one step at a time.</summary>
+    private string Guide(FlightTelemetry t, double agl, double dt)
+    {
+        if (!startedOnGround) return "";
+        string Key(GameAction a) => controls.PadConnected && Controls.HasButton(a) ? controls.ButtonLabel(a) : controls.KeyLabel(a);
+        if (!wheels.Grounded) airborne += dt;
+        if (airborne > 40) startedOnGround = false;
+        double lift = (jet.Definition.Flight.Real?.StallSpeed ?? 60) * 1.12;
+        if (wheels.Grounded) return airborne > 1 ? "" : jet.Flight.State.Throttle < 0.7 ? $"Hold {Key(GameAction.ThrottleUp)} for full thrust" : t.Speed < lift ? $"Stay straight, and lift off at {lift * 3.6 / 10:0}0 km/h" : $"Now lift the nose gently: {Key(GameAction.NoseUp)}";
+        return jet.GearDown && agl > 12 ? $"Wheels up: {Key(GameAction.Gear)}" : "";
     }
 
     private Hearing Heard(double dt)
@@ -485,6 +511,7 @@ public sealed partial class Game : Node3D
         post.Heat(jetView.Exhaust, pose * new Vector3(0, 0, jetView.Model.Size.Z * 0.5f + 11), 1.7f, inside || respawn > 0 ? 0 : jetView.Heat);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
+        hud.Guide = respawn > 0 ? "" : Guide(t, agl, dt);
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
