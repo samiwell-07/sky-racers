@@ -95,6 +95,7 @@ public sealed partial class Game
             Enum.TryParse(options.GetValueOrDefault("screen", "none"), true, out Screen screen);
             if (screen is Screen.None or Screen.Pause) TakeOver();
             else ToMenu();
+            if (StartDevelopmentRound()) return;
             if (screen == Screen.Pause) Pause();
             else if (screen is not (Screen.None or Screen.Main)) menus.Open(screen);
             for (int i = 0; i < Number("tab", 0); i++) menus.NextTab();
@@ -165,6 +166,7 @@ public sealed partial class Game
             else if (part == "runway") world.RunwayVisible = false;
             else if (part == "beams") post.Beams = 0;
         }
+        DevelopRound(dt);
         double before = flown;
         flown += dt;
         bool At(string name) => options.ContainsKey(name) && before < Number(name, 0) && flown >= Number(name, 0);

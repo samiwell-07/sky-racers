@@ -42,7 +42,7 @@ public sealed partial class Game : Node3D
     private LifeView life = null!;
     private StormView storm = null!;
     private BaseView airbase = null!;
-    private CrashView crash = null!;
+    private CrashView crash = null!, wrecks = null!;
     private SoundView sound = null!;
     /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
     private ColorRect curtain = null!;
@@ -75,7 +75,8 @@ public sealed partial class Game : Node3D
         layer.AddChild(hud);
         menus = new Menus(settings, controls)
         {
-            Fly = StartFlight, Resume = Resume, Restart = () => { Spawn(); Resume(); }, Leave = ToMenu, Quit = () => GetTree().Quit(),
+            Fly = StartFlight, Resume = Resume, Restart = StartOver, Leave = ToMenu, Quit = () => GetTree().Quit(),
+            Race = StartRace, Again = StartOver, Standings = Standings, Doing = () => loadingText, Net = online, OpenRoom = HostRoom, Join = JoinRoom, LeaveRoom = () => LeaveRoom(), BackToRoom = () => net?.Back(),
             Changed = ApplySettings, ShowJet = (id, look) => hangar?.Show(id, look), Opened = ScreenOpened, Progress = () => mostPending == 0 ? 0 : 1 - world.Pending / (float)mostPending,
         };
         layer.AddChild(menus);
@@ -126,7 +127,7 @@ public sealed partial class Game : Node3D
         scene.AddChild(world);
         post = new PostView(world.Air, view.Camera);
         scene.AddChild(post);
-        weather = new Weather(world.World, settings.Weather);
+        weather = new Weather(world.World, Winds);
         wheels = new GroundHandling(world.World.Airfield);
         scene.AddChild(stirred = new LowFlightView(world));
         scene.AddChild(sonic = new SonicView(world.Air));
@@ -134,6 +135,7 @@ public sealed partial class Game : Node3D
         scene.AddChild(airbase = new BaseView(world));
         scene.AddChild(storm = new StormView(world, post, view.Camera) { Thunder = (loud, pitch) => sound.Play("thunder", loud, pitch) });
         scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
+        scene.AddChild(wrecks = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
         jet = null!;
@@ -148,7 +150,7 @@ public sealed partial class Game : Node3D
     /// <summary>The chosen jet in its chosen paint.</summary>
     private void MakeJet()
     {
-        JetDefinition def = JetCatalog.Get(settings.JetId);
+        JetDefinition def = JetCatalog.Get(MyJet);
         if (jet is not null)
         {
             scene!.RemoveChild(jetView);
@@ -158,7 +160,7 @@ public sealed partial class Game : Node3D
         }
         jet = new Aircraft(def);
         coach = new TakeoffCoach(jet);
-        jetView = new JetView(def, settings.Look, world.Air);
+        jetView = new JetView(def, settings.Looks.GetValueOrDefault(def.Id) ?? JetLook.Factory, world.Air);
         scene!.AddChild(jetView);
         scene.AddChild(shadow = new JetShadow(def.Id, world.Air, world.Ground.GetSurfaceHeight));
         view.JetLength = jetView.Model.Size.Z;
@@ -170,16 +172,16 @@ public sealed partial class Game : Node3D
     {
         sound.SetVolumes(settings.MasterVolume, settings.EngineVolume, settings.EffectsVolume, settings.WarningsVolume);
         if (scene is null) return;
-        world.Air.SetTime(settings.TimeOfDay, 1, MathUtil.Smoothstep(0, 0.6, settings.Rain));
+        world.Air.SetTime(Hour, 1, MathUtil.Smoothstep(0, 0.6, Rainfall));
         // Rain needs clouds to fall from.
-        post.Cover = (float)Math.Max(settings.Clouds, settings.Rain > 0 ? 0.70 + settings.Rain * 0.22 : 0);
-        storm.Amount = (float)settings.Rain;
-        cockpit.Rain = (float)settings.Rain;
-        world.SetWet((float)MathUtil.Smoothstep(0, 0.5, settings.Rain));
+        post.Cover = (float)Math.Max(Cloudiness, Rainfall > 0 ? 0.70 + Rainfall * 0.22 : 0);
+        storm.Amount = (float)Rainfall;
+        cockpit.Rain = (float)Rainfall;
+        world.SetWet((float)MathUtil.Smoothstep(0, 0.5, Rainfall));
         post.MotionBlur = (float)settings.BlurStrength;
         post.Lens = settings.LensFlare ? 1 : 0;
         post.Beams = settings.Sunbeams && settings.Quality != Quality.Low ? 1 : 0;
-        weather.Settings = settings.Weather;
+        weather.Settings = Winds;
         data.RadarRange = settings.RadarRange;
         (Color fabric, Color leather) = settings.Gloves switch
         {
@@ -190,7 +192,7 @@ public sealed partial class Game : Node3D
             _ => (new Color(0.092f, 0.108f, 0.066f), new Color(0.052f, 0.047f, 0.041f)),
         };
         cockpit.SetGloves(fabric, leather);
-        if (jet.Definition.Id != settings.JetId) MakeJet();
+        if (jet.Definition.Id != JetCatalog.Get(MyJet).Id) MakeJet();
         ApplyQuality();
         if (development) return;
         var mode = settings.Fullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed;
@@ -224,6 +226,7 @@ public sealed partial class Game : Node3D
     private void ScreenOpened(Screen s)
     {
         bool inside = s == Screen.Hangar;
+        online.Search(s == Screen.Online);
         if (inside && hangar is null)
         {
             hangar = new HangarView();
@@ -240,6 +243,7 @@ public sealed partial class Game : Node3D
             phase = Phase.Menu;
             MakeJet();
             ApplySettings();
+            net?.SendProfile(Hello);
         }
     }
 
@@ -251,6 +255,13 @@ public sealed partial class Game : Node3D
         hud.Visible = false;
         respawn = 0;
         phase = Phase.Menu;
+        autopilot = null;
+        if (!roundOn && (mode != GameMode.Free || course is not null))
+        {
+            ClearRound();
+            (mode, rules) = (GameMode.Free, null);
+        }
+        ApplySettings();
         cockpit.Visible = false;
         jetView.Visible = jetView.ShowBody = true;
         jetView.OpenCockpit(null);
@@ -267,6 +278,8 @@ public sealed partial class Game : Node3D
     {
         WorldSpec spec = ChosenWorld();
         settings.Save();
+        ClearRound();
+        (mode, rules) = (GameMode.Free, null);
         if (scene is null || spec != shownWorld)
         {
             Load(spec, TakeOver);
@@ -282,16 +295,31 @@ public sealed partial class Game : Node3D
         GC.Collect(2, GCCollectionMode.Forced, true, true);
         System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         ApplySettings();
-        view.View = settings.CockpitView ? View.Cockpit : View.Chase;
+        view.View = rules?.View switch { ForcedView.Cockpit => View.Cockpit, ForcedView.Outside => View.Chase, _ => settings.CockpitView ? View.Cockpit : View.Chase };
         view.Camera.HOffset = 0;
+        countdown = mode == GameMode.Free ? 0 : go is > 0 ? go.Value : StartCountdown;
+        if (mode == GameMode.Race) ResetRace();
         Spawn();
         Resume();
         curtainLeft = 0.6;
     }
 
+    /// <summary>The same flight or race once more.</summary>
+    private void StartOver()
+    {
+        if (mode == GameMode.Race && net is null)
+        {
+            countdown = StartCountdown;
+            ResetRace();
+        }
+        Spawn();
+        Resume();
+    }
+
     private void Resume()
     {
         menus.Close();
+        if (!roundOver) autopilot = null;
         controls.Clear();
         controls.Flying = true;
         hud.Visible = true;
@@ -301,7 +329,9 @@ public sealed partial class Game : Node3D
 
     private void Pause()
     {
-        phase = Phase.Paused;
+        // Friends do not stand still: online the flight goes on.
+        if (net is null) phase = Phase.Paused;
+        else TakeStick();
         controls.Flying = false;
         hud.Visible = false;
         Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -320,6 +350,9 @@ public sealed partial class Game : Node3D
         impacts.Reset();
         pilot.Reset();
         respawn = 0;
+        outside = 0;
+        weapons?.Refill();
+        if (mode == GameMode.Dogfight) shieldLeft = DogfightRules.ShieldSeconds;
         stick = default;
         cockpit.Settle(ground);
         jetView.Visible = true;
@@ -337,18 +370,41 @@ public sealed partial class Game : Node3D
     private (double X, double Y, double Z, double Yaw, bool Ground) StartPlace()
     {
         IWorld w = world.World;
+        if (Racing)
+        {
+            var (at, heading) = countdown > 0 ? (course!.Grid(mySlot, raceSpeed, countdown).At, course.Heading) : course!.Before(race!.GateIndex, world.Ground);
+            return (at.X, at.Y, at.Z, heading, false);
+        }
+        if (weapons is not null)
+        {
+            var (at, turn, _) = FightPlace(countdown);
+            return (at.X, at.Y, at.Z, turn.ToEulerYXZ().Y, false);
+        }
+        // Friends start side by side.
+        int slot = roundOn ? mySlot : 0;
         if (settings.StartOnRunway && !development)
         {
             RunwayRect r = w.Airfield;
-            return (r.X, r.Height + jet.GearHeight, r.Z + r.HalfLength - 80, 0, true);
+            return (r.X + (roundOn ? (slot % 2 * 2 - 1) * 11 : 0), r.Height + jet.GearHeight, r.Z + r.HalfLength - 80 - slot / 2 * 45, 0, true);
         }
         SpawnPoint s = w.AirSpawn;
+        s = s with { X = s.X + Math.Cos(s.Heading) * slot * 45, Z = s.Z - Math.Sin(s.Heading) * slot * 45 };
         return DevelopmentPlace((s.X, world.Ground.GetSurfaceHeight(s.X, s.Z) + SpawnConfig.HeightAboveGround, s.Z, s.Heading, false));
     }
 
     public override void _PhysicsProcess(double dt)
     {
         if (phase != Phase.Flying || Frozen) return;
+        TellPose(dt);
+        if (Racing && countdown <= 0) raceTime += dt;
+        MoveOthers(dt);
+        if (countdown > 0)
+        {
+            weather.Tick(dt);
+            CountDown(dt);
+            return;
+        }
+        StepFight(dt);
         if (respawn > 0)
         {
             respawn -= dt;
@@ -358,10 +414,10 @@ public sealed partial class Game : Node3D
         weather.Tick(dt);
         impacts.Tick(dt);
         weather.Apply(jet.Flight, world.Collision.AltitudeAboveGround(jet.Position));
-        stick = scripted ?? controls.Read();
+        stick = scripted ?? (autopilot is not { } ai ? controls.Read() : wheels.Grounded ? default : Steer(ai, jet, race is { Finished: true } || selfFlown ? race : null, dt));
         if (pilot.Unconscious) stick = default;
         long started = Clockwork.Start();
-        jet.Airbrake = controls.Held(GameAction.Airbrake);
+        if (!HandsOff) jet.Airbrake = controls.Held(GameAction.Airbrake);
         jet.FixedUpdate(dt, stick);
         GroundEvent ground = wheels.Update(jet, dt);
         if (ground == GroundEvent.Touchdown) sound.Play("tires", 0.6f);
@@ -373,6 +429,7 @@ public sealed partial class Game : Node3D
         }
         jet.WorldPoints(points);
         Clockwork.Stop("physics", started);
+        if (Racing) CountMyGates(dt);
         if (airbase.Hits(points) || jet.Position.Y < world.World.Config.WaterLevel + 45 && life.Hits(ToGodot(jet.Position)))
         {
             Crash(CrashReason.Building);
@@ -400,7 +457,8 @@ public sealed partial class Game : Node3D
         wreckAt = new Vector3((float)p.X, Math.Max((float)p.Y, (float)world.Ground.GetSurfaceHeight(p.X, p.Z)), (float)p.Z);
         wreckCourse = ToGodot(v);
         sound.Play(reason == CrashReason.Water ? "splash" : "explosion");
-        crash.Explode(wreckAt, wreckCourse, reason == CrashReason.Water, jet.Definition.Paint);
+        crash.Explode(wreckAt, wreckCourse, reason == CrashReason.Water, jet.Definition.Paint, p.Y > world.Ground.GetSurfaceHeight(p.X, p.Z) + 25);
+        TellLoss();
         post.Cut();
         jetView.Visible = false;
         view.Impulse = 1.5;
@@ -410,6 +468,7 @@ public sealed partial class Game : Node3D
 
     public override void _Process(double dt)
     {
+        Listen();
         curtainLeft = Math.Max(0, curtainLeft - Math.Min(dt, 0.05));
         curtain.Color = new Color(0, 0, 0, phase == Phase.Loading ? 0 : (float)Math.Min(1, curtainLeft / 0.45));
         curtain.Visible = curtainLeft > 0;
@@ -432,7 +491,7 @@ public sealed partial class Game : Node3D
             case Phase.Flying:
                 time += dt;
                 FlyBench();
-                Buttons();
+                if (menus.Current == Screen.None) Buttons();
                 long started = Clockwork.Start();
                 Show(dt);
                 Clockwork.Stop("everything per frame", started);
@@ -463,7 +522,8 @@ public sealed partial class Game : Node3D
     {
         FlightTelemetry t = jet.Flight.Telemetry;
         scraping = Math.Max(0, scraping - dt);
-        return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0, jet.Position.Y < 2100 ? settings.Rain : 0);
+        return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0, jet.Position.Y < 2100 ? Rainfall : 0,
+            weapons is { Gun.Overheated: false } && !HandsOff && respawn <= 0 && controls.Held(GameAction.Gun), weapons?.Seeker.Progress ?? 0, weapons?.Seeker.Locked == true, weapons?.Incoming is not null);
     }
 
     private void Loading(double dt)
@@ -480,8 +540,7 @@ public sealed partial class Game : Node3D
         }
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         mostPending = Math.Max(mostPending, world.Pending);
-        bool enough = waited > 8 && world.Settled;
-        if (!enough) return;
+        if (waited <= 8 || !Prepared() || phase != Phase.Loading || !world.Settled && go is null) return;
         Action ready = whenReady!;
         whenReady = null;
         ready();
@@ -489,7 +548,7 @@ public sealed partial class Game : Node3D
 
     private void Buttons()
     {
-        if (controls.Pressed(GameAction.Camera)) view.View = view.View == View.Chase ? View.Cockpit : View.Chase;
+        if (controls.Pressed(GameAction.Camera) && rules is not { View: not ForcedView.Any }) view.View = view.View == View.Chase ? View.Cockpit : View.Chase;
         if (controls.Pressed(GameAction.Gear) && !wheels.Grounded)
         {
             jet.GearDown = !jet.GearDown;
@@ -500,7 +559,7 @@ public sealed partial class Game : Node3D
             jetView.LightsOn = !jetView.LightsOn;
             sound.Play("click", 0.6f);
         }
-        if (controls.Pressed(GameAction.Respawn)) Spawn();
+        if (controls.Pressed(GameAction.Respawn) && mode != GameMode.Dogfight && countdown <= 0) Spawn();
         if (controls.Pressed(GameAction.Help)) hud.ShowHelp = !hud.ShowHelp;
         if (controls.Pressed(GameAction.RadarZoom))
         {
@@ -540,6 +599,8 @@ public sealed partial class Game : Node3D
         world.Air.Sun.DirectionalShadowMaxDistance = inside ? 2.5f : 160;
         data.Read(jet, agl, pullUp, wheels.Grounded, jetView.LightsOn, dt);
         Contacts();
+        ShowOthers(dt);
+        hud.Nose = jetView.Model.Root.GlobalTransform * new Vector3(0, 0, -1200);
         if (inside)
         {
             long began1 = Clockwork.Start();
@@ -558,7 +619,7 @@ public sealed partial class Game : Node3D
         post.Heat(jetView.Exhaust, pose * new Vector3(0, 0, jetView.Model.Size.Z * 0.5f + 11), 1.7f, inside || respawn > 0 ? 0 : jetView.Heat);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
-        hud.Guide = respawn > 0 ? "" : Guide(agl, dt);
+        hud.Guide = respawn > 0 || countdown > 0 || HandsOff ? "" : Guide(agl, dt);
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
@@ -588,11 +649,14 @@ public sealed partial class Game : Node3D
         if (agl < 260) stirred.Boom(pose.Origin);
     }
 
+    public override void _ExitTree() => online.Dispose();
+
     private void Contacts()
     {
         data.Contacts.Clear();
         RunwayRect r = world.World.Airfield;
         data.Contacts.Add(new Contact(ContactKind.Airfield, new Vec3(r.X, r.Height, r.Z), "BASE"));
+        FightContacts();
     }
 
     // ------------------------------------------------------------------ behind the main menu

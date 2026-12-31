@@ -69,6 +69,8 @@ public sealed class Settings
     public int Rivals { get; set; } = 3;
     public double RivalSkill { get; set; } = 0.75;
     public bool ShowGhost { get; set; } = true;
+    /// <summary>A room opened by the player also lets friends in over the internet, through his router.</summary>
+    public bool OpenToInternet { get; set; }
     public string Difficulty { get; set; } = "medium";
     public string Layout { get; set; } = "loop";
 

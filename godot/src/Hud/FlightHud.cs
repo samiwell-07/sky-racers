@@ -84,6 +84,8 @@ public sealed partial class FlightHud : Control
         DrawSetTransform(new Vector2(mid.X * (1 - scale), 0), 0, Vector2.One * scale);
         TopLines(new Vector2(mid.X, InCockpit ? 40 : 128));
         DrawSetTransform(Vector2.Zero);
+        DrawTags();
+        DrawFight(mid);
         Warnings(mid);
         if (messageLeft > 0) Text(mid.X, size.Y * 0.30f, message, 40, Ui.Text with { A = (float)Math.Min(1, messageLeft * 2) }, font: Ui.Bold);
         Guidance(mid, size.Y - 150);
@@ -224,14 +226,14 @@ public sealed partial class FlightHud : Control
         {
             Vector2 p = d.Relative(c.At) * (float)(r / d.RadarRange);
             bool outside = p.Length() > r - 6;
-            if (outside && c.Kind is not (ContactKind.NextGate or ContactKind.Enemy or ContactKind.Airfield)) continue;
+            if (outside && c.Kind is not (ContactKind.NextGate or ContactKind.Enemy or ContactKind.Missile or ContactKind.Airfield)) continue;
             if (outside) p = p.Normalized() * (r - 6);
             Vector2 q = at + new Vector2(p.X, -p.Y);
             Color color = FlightData.ColorOf(c.Kind);
             if (c.Kind == ContactKind.Airfield) DrawRect(new Rect2(q - new Vector2(3, 8), new Vector2(6, 16)), color, false, 2, true);
             else if (c.Kind is ContactKind.Gate or ContactKind.NextGate) DrawRect(new Rect2(q - new Vector2(5, 5), new Vector2(10, 10)), color, false, c.Kind == ContactKind.NextGate ? 3 : 1.5f, true);
             else DrawColoredPolygon(new[] { q + new Vector2(0, -8), q + new Vector2(6, 6), q + new Vector2(-6, 6) }, color);
-            if (c.Label.Length > 0 && !outside) Text(q.X, q.Y + 17, c.Label, 14, color);
+            if (c.Label.Length > 0 && !outside && c.Kind is not (ContactKind.Gate or ContactKind.NextGate)) Text(q.X, q.Y + 17, c.Label, 14, color);
         }
         DrawColoredPolygon(new[] { at + new Vector2(0, -10), at + new Vector2(7, 8), at + new Vector2(0, 4), at + new Vector2(-7, 8) }, Colors.White);
         Text(at.X + r - 4, at.Y + r + 8, $"{d.RadarRange / 1000:0} KM", 17, Dim, HorizontalAlignment.Right);
@@ -263,7 +265,7 @@ public sealed partial class FlightHud : Control
     private void TopLines(Vector2 at)
     {
         if (Top.Count == 0) return;
-        const float w = 190;
+        float w = Math.Min(190, 1200f / Top.Count);
         float x = at.X - (Top.Count - 1) * w / 2;
         DrawRect(new Rect2(x - w / 2, at.Y - 10, Top.Count * w, 62), Shade);
         foreach (var (name, value) in Top)

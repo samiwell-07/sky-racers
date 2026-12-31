@@ -88,7 +88,7 @@ public sealed partial class CockpitScreens : Node
                 bool outside = r.Length() > reach - 8;
                 if (outside)
                 {
-                    if (c.Kind is not (ContactKind.NextGate or ContactKind.Enemy or ContactKind.Airfield)) continue;
+                    if (c.Kind is not (ContactKind.NextGate or ContactKind.Enemy or ContactKind.Missile or ContactKind.Airfield)) continue;
                     r = r.Normalized() * (reach - 8);
                 }
                 Vector2 p = me + new Vector2(r.X, -r.Y);

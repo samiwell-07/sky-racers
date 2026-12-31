@@ -34,6 +34,8 @@ public sealed partial class Trail : MeshInstance3D
     }
 
     public void Clear() => puffs.Clear();
+    /// <summary>Where it was last fed.</summary>
+    public Vector3 Head { get; private set; }
 
     /// <param name="head">Where the trail starts now.</param>
     /// <param name="strength">0..1; 0 adds nothing.</param>
@@ -41,6 +43,7 @@ public sealed partial class Trail : MeshInstance3D
     /// <param name="dt">Seconds since the last call.</param>
     public void Step(Vector3 head, float strength, Vector3 eye, double dt)
     {
+        Head = head;
         for (int i = 0; i < puffs.Count; i++)
         {
             Puff p = puffs[i];
@@ -96,10 +99,13 @@ public sealed partial class JetView : Node3D
     private double burn, spike, time;
     private bool lit;
 
-    public JetView(JetDefinition jet, JetLook look, AirView air, float ghost = 1)
+    /// <param name="ghost">Below 1 it is see-through, without vapor and flames.</param>
+    /// <param name="coarse">A cheaper model, for everyone but the player.</param>
+    /// <param name="aura">With vapor, damage smoke and sparks.</param>
+    public JetView(JetDefinition jet, JetLook look, AirView air, float ghost = 1, bool coarse = false, bool aura = true)
     {
         this.air = air;
-        Model = JetBuilder.Build(jet, look, air, ghost);
+        Model = JetBuilder.Build(jet, look, air, ghost, coarse);
         AddChild(Model.Root);
         flame = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/flame.gdshader") };
         foreach (JetNozzle n in Model.Nozzles)
@@ -122,7 +128,7 @@ public sealed partial class JetView : Node3D
         Lamp(new Vector3(tip.X, tip.Y + 0.1f, tip.Z), new Color(0.1f, 1, 0.3f), false, 0);
         foreach (Vector3 fin in Model.FinTips) Lamp(fin, new Color(1, 1, 1), true, fin.X);
         if (ghost < 1) flames.Visible = false;
-        else Model.Root.AddChild(Aura = new JetAura(Model, air));
+        else if (aura) Model.Root.AddChild(Aura = new JetAura(Model, air));
     }
 
     public JetModel Model { get; }

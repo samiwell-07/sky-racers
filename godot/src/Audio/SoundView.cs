@@ -7,7 +7,7 @@ using SkyRacers.Core;
 namespace SkyRacers;
 
 /// <summary>What the ears of the pilot need to know about one frame.</summary>
-public readonly record struct Hearing(double Throttle, bool Afterburner, double Speed, double Mach, double Density, double G, double Aoa, double Airbrake, bool Inside, bool Rolling, bool Stall, bool PullUp, bool Scraping, double Rain = 0);
+public readonly record struct Hearing(double Throttle, bool Afterburner, double Speed, double Mach, double Density, double G, double Aoa, double Airbrake, bool Inside, bool Rolling, bool Stall, bool PullUp, bool Scraping, double Rain = 0, bool Gun = false, double Seeking = 0, bool Locked = false, bool Inbound = false);
 
 /// <summary>Plays everything you hear. The sounds are made in the background when the game starts.</summary>
 public sealed partial class SoundView : Node
@@ -39,7 +39,7 @@ public sealed partial class SoundView : Node
         // Crashes and booms never get louder than the speakers can take.
         AudioServer.AddBusEffect(0, new AudioEffectHardLimiter { CeilingDb = -0.8f });
         foreach (var (name, (make, _)) in Synth.All) making[name] = Task.Run(make);
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 12; i++)
         {
             shots.Add(new AudioStreamPlayer());
             AddChild(shots[i]);
@@ -50,7 +50,7 @@ public sealed partial class SoundView : Node
     private static string BusOf(string name) => name switch
     {
         "turbine" or "roar" or "burner" or "ignite" => "Engine",
-        "stall" or "pullup" => "Warnings",
+        "stall" or "pullup" or "seeking" or "locked" or "inbound" => "Warnings",
         _ => "Effects",
     };
 
@@ -179,6 +179,10 @@ public sealed partial class SoundView : Node
         Loop("buffet", (Math.Max(steep * 0.8, pull * 0.45) + barrier * 0.7 + h.Airbrake * 0.35) * Math.Min(1, low * 1.6) * 0.55 + (h.Rolling ? Math.Min(0.28, h.Speed / 260) : 0), 0.85 + 0.3 * low);
         Loop("rain", h.Rain * (0.10 + 0.24 * Math.Min(1, low)) * (0.55 + 0.45 * muffle), 0.8 + 0.35 * low);
         Loop("hum", on * muffle * 0.055);
+        Loop("cannon", h.Gun ? 0.55 : 0);
+        Loop("seeking", h.Seeking > 0 && !h.Locked && !h.Inbound ? 0.16 : 0, 0.8 + 0.5 * h.Seeking);
+        Loop("locked", h.Locked && !h.Inbound ? 0.13 : 0);
+        Loop("inbound", h.Inbound ? 0.34 : 0);
         Loop("scrape", h.Scraping ? 0.6 : 0);
         Loop("stall", h.Stall && !h.PullUp ? 0.30 : 0);
         Loop("pullup", h.PullUp ? 0.38 : 0);

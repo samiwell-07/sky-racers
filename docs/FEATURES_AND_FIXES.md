@@ -34,7 +34,7 @@ tested on its own.
 | G-02 | Worlds: noise, Classic Canyon, seeded worlds, roads and cities, prop placement | Copilot | Done | G-01 | `godot/core/World/`, `godot/core/Props/` | Heights, water and props match the web version's reference data |
 | G-03 | Flight: physics, runway handling, collision, damage, AI pilots | Copilot | Claimed | G-01 | `godot/core/Flight/`, `godot/core/Ai/` | Same controls give the same flight path as the web version |
 | G-04 | Racing: courses, course generator, progress, splits, ghosts, records | Copilot | Claimed | G-02, G-03 | `godot/core/Race/` | The same seed gives the same course as the web version |
-| G-05 | Combat: gun, missiles, flares, pickups, dogfight rules | Copilot | Claimed | G-03 | `godot/core/Combat/` | The web version's combat rules pass as tests |
+| G-05 | Combat: gun, missiles, flares, pickups, dogfight rules (online only, no computer enemies) | Copilot | Claimed | G-03 | `godot/core/Combat/` | The web version's combat rules pass as tests |
 | G-06 | Drawing the world: terrain streaming, water, trees, buildings, bridges | Copilot | Claimed | G-02 | `godot/src/World/` | You can fly over both worlds with no holes or long stalls |
 | G-07 | Jets: five models, wraps, moving parts, flames, trails, explosions | Copilot | Claimed | G-03 | `godot/src/Jets/` | All five jets look right and every moving part works |
 | G-08 | Cameras, settings, keyboard, mouse, controller and HOTAS | Copilot | Claimed | G-03 | `godot/src/Input/`, `godot/src/Camera/` | Every action can be used and rebound; settings survive a restart |
@@ -99,7 +99,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 
 | ID | Problem | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
+| F-01 | Hosting a multiplayer game needs Node.js and a terminal | Copilot | Claimed | G-12 | `godot/src/Net/` | You can host from inside the game |
 | F-02 | River banks look like a zigzag up close | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
 | F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 | F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |

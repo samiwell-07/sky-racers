@@ -18,6 +18,9 @@ public sealed class DamageModel
         return Destroyed;
     }
 
+    /// <summary>What a friend's game says about his jet.</summary>
+    public void Set(double health) => Health = Math.Clamp(health, 0, 1);
+
     /// <summary>Repairs; a destroyed jet stays destroyed.</summary>
     public void Heal(double amount)
     {
@@ -90,6 +93,44 @@ public sealed class Aircraft
         ApplyModifiers();
         Flight.Step(dt, controls);
     }
+
+    /// <summary>Moves it to a place without flying there, such as before a race starts.</summary>
+    public void Carry(Vec3 at, Quat turn, Vec3 velocity)
+    {
+        FlightState s = Flight.State;
+        bool jumps = at.DistanceTo(s.Position) > 300;
+        prevPosition.Copy(jumps ? at : s.Position);
+        prevOrientation.Copy(jumps ? turn : s.Orientation);
+        s.Position.Copy(at);
+        s.Orientation.Copy(turn);
+        s.Velocity.Copy(velocity);
+    }
+
+    /// <summary>Moves as a friend's game says; what his jet must feel follows from how it moves.</summary>
+    public void Follow(Pose p, double dt)
+    {
+        FlightTelemetry t = Flight.Telemetry;
+        Vec3 push = new Vec3().SubVectors(p.Velocity, Flight.State.Velocity), up = new Vec3(0, 1, 0).ApplyQuaternion(p.Turn), ahead = new Vec3(0, 0, -1).ApplyQuaternion(p.Turn);
+        Carry(p.At, p.Turn, p.Velocity);
+        if (dt > 0) t.GLoad += (Math.Clamp(push.Dot(up) / dt / 9.81 + up.Y, -4, 12) - t.GLoad) * MathUtil.DampFactor(5, dt);
+        t.Speed = p.Velocity.Length();
+        t.Mach = t.Speed / Air.At(p.At.Y).SoundSpeed;
+        t.Aoa = t.Speed > 25 ? Math.Atan2(-p.Velocity.Dot(up), p.Velocity.Dot(ahead)) : 0;
+        t.Afterburner = p.Afterburner;
+        Flight.State.Throttle = p.Throttle;
+        Controls = new FlightControls { Pitch = p.Pitch, Roll = p.Roll };
+        (GearDown, Airbrake) = (p.Gear, p.Airbrake);
+        GearDeploy = MoveToward(GearDeploy, GearDown ? 1 : 0, dt / 3);
+        airbrakeDeploy = MoveToward(airbrakeDeploy, Airbrake ? 1 : 0, dt * 2);
+        Damage.Set(p.Health);
+    }
+
+    /// <summary>This moment, for friends.</summary>
+    /// <param name="time">On this game's clock.</param>
+    public Pose Snapshot(double time) => new(time, Position.Clone(), Flight.State.Orientation.Clone(), Flight.State.Velocity.Clone())
+    {
+        Throttle = Flight.State.Throttle, Health = Damage.Health, Pitch = Controls.Pitch, Roll = Controls.Roll, Afterburner = Flight.Telemetry.Afterburner, Gear = GearDown, Airbrake = Airbrake,
+    };
 
     private void ApplyModifiers()
     {

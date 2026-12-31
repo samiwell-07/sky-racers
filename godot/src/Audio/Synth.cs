@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SkyRacers.Core;
 
 namespace SkyRacers;
@@ -312,12 +313,82 @@ public static class Synth
         return Once(0.09, 0.5, t => f.Next(r.Noise) * (Math.Exp(-t * 260) + (t > 0.035 ? 0.7 * Math.Exp(-(t - 0.035) * 300) : 0)) + Sin(310 * t) * 0.15 * Math.Exp(-t * 90));
     }
 
+    /// <summary>The gun: 25 rounds a second, each a crack and a thump. Loops without a seam.</summary>
+    public static float[] Cannon()
+    {
+        var r = new Random01(103);
+        Filter crack = Filter.Band(1500, 0.7), low = Filter.Low(210), tail = Filter.Band(480, 0.6);
+        const double each = 1 / 25.0;
+        return Loop(0.8, 0.85, i =>
+        {
+            double at = i / (double)Rate % each;
+            return crack.Next(r.Noise) * 1.7 * Math.Exp(-at * 150) + low.Next(r.Noise) * 7 * Math.Exp(-at * 55) + tail.Next(r.Noise) * 0.9 + Sin(96 * at) * 0.7 * Math.Exp(-at * 60);
+        }, 1.8);
+    }
+
+    /// <summary>Another jet's gun, from outside.</summary>
+    public static float[] Shot()
+    {
+        var r = new Random01(107);
+        Filter crack = Filter.Band(1100, 0.8), low = Filter.Low(260);
+        return Once(0.35, 0.8, t => crack.Next(r.Noise) * 2 * Math.Exp(-t * 60) + low.Next(r.Noise) * 5 * Math.Exp(-t * 18));
+    }
+
+    /// <summary>A missile leaves its rail and rushes away.</summary>
+    public static float[] Launch()
+    {
+        var r = new Random01(109);
+        Filter body = Filter.Band(700, 0.5), hiss = Filter.High(2600), deep = Filter.Low(150);
+        int count = 0;
+        return Once(2.6, 0.9, t =>
+        {
+            if (count++ % 64 == 0) body.Set(1500 - 1000 * Math.Min(1, t / 1.6), 0.5, 2);
+            double go = Math.Min(1, t * 28) * Math.Exp(-t * 1.5);
+            return (body.Next(r.Noise) * 1.9 + hiss.Next(r.Noise) * 0.30 + deep.Next(r.Noise) * 4) * go + Sin(120 * t) * 0.8 * Math.Exp(-t * 26);
+        }, 2);
+    }
+
+    public static float[] FlarePop()
+    {
+        var r = new Random01(113);
+        Filter thump = Filter.Low(420), fizz = Filter.High(3000);
+        return Once(1.0, 0.7, t => thump.Next(r.Noise) * 4 * (Math.Exp(-t * 32) + (t > 0.09 ? Math.Exp(-(t - 0.09) * 32) : 0)) + fizz.Next(r.Noise) * 0.28 * Math.Min(1, t * 14) * Math.Exp(-t * 4.5));
+    }
+
+    /// <summary>A gate was passed: two clear notes.</summary>
+    public static float[] GateTone() => Once(0.75, 0.5, t => Bell(784, t) + (t > 0.085 ? Bell(1175, t - 0.085) * 0.9 : 0));
+    public static float[] Miss() => Once(0.55, 0.5, t => (Sin(196 * t) + 0.5 * Sin(392 * t) + 0.35 * Sin(207 * t)) * Math.Min(1, t * 90) * Math.Exp(-t * 5.5));
+    public static float[] Count() => Once(0.3, 0.5, t => (Sin(660 * t) + 0.25 * Sin(1320 * t)) * Math.Min(1, t * 200) * Math.Exp(-t * 11));
+    public static float[] Go() => Once(1.1, 0.6, t => (Bell(880, t) + Bell(1108.7, t) * 0.8 + Bell(1318.5, t) * 0.8) * 0.7);
+    /// <summary>A round found its target.</summary>
+    public static float[] Mark() => Once(0.10, 0.45, t => (Sin(2300 * t) + 0.5 * Sin(3450 * t)) * Math.Exp(-t * 55));
+    private static double Bell(double hz, double t) => (Sin(hz * t) + 0.3 * Sin(hz * 2.01 * t) * Math.Exp(-t * 6) + 0.12 * Sin(hz * 3.98 * t) * Math.Exp(-t * 12)) * Math.Min(1, t * 300) * Math.Exp(-t * 6);
+
+    /// <summary>The seeker growls while it looks at a target, and sings once it is sure.</summary>
+    public static float[] Seeking() => Beeps(0.25, 0.09, 720);
+    public static float[] Locked() => Level(Enumerable.Range(0, Rate / 5).Select(i => Sin(1100.0 * i / Rate) + 0.25 * Sin(2200.0 * i / Rate) + 0.2 * Sin(1105.0 * i / Rate)).ToArray(), 0.5);
+    /// <summary>A missile is on its way here.</summary>
+    public static float[] Inbound() => Beeps(0.10, 0.055, 1750);
+
+    private static float[] Beeps(double every, double on, double hz)
+    {
+        var v = new double[(int)(Rate * every)];
+        for (int i = 0; i < v.Length; i++)
+        {
+            double t = i / (double)Rate;
+            v[i] = (Sin(hz * t) + 0.3 * Sin(hz * 2 * t)) * MathUtil.Clamp(t * 300, 0, 1) * MathUtil.Clamp((on - t) * 300, 0, 1);
+        }
+        return Level(v, 0.55);
+    }
+
     /// <summary>All sounds by name; true = plays in a loop.</summary>
     public static readonly IReadOnlyDictionary<string, (Func<float[]> Make, bool Loops)> All = new Dictionary<string, (Func<float[]>, bool)>
     {
         ["turbine"] = (Turbine, true), ["roar"] = (Roar, true), ["burner"] = (Burner, true), ["wind"] = (Wind, true), ["buffet"] = (Buffet, true), ["scrape"] = (Scrape, true), ["hum"] = (Hum, true), ["rain"] = (Rain, true), ["thunder"] = (ThunderRoll, false),
         ["stall"] = (Stall, true), ["pullup"] = (PullUp, true),
         ["boom"] = (Boom, false), ["ignite"] = (Ignite, false), ["explosion"] = (Explosion, false), ["splash"] = (Splash, false), ["hit"] = (Hit, false), ["gear"] = (Gear, false), ["tires"] = (Tires, false),
+        ["cannon"] = (Cannon, true), ["seeking"] = (Seeking, true), ["locked"] = (Locked, true), ["inbound"] = (Inbound, true),
+        ["shot"] = (Shot, false), ["launch"] = (Launch, false), ["flare"] = (FlarePop, false), ["mark"] = (Mark, false), ["gate"] = (GateTone, false), ["miss"] = (Miss, false), ["count"] = (Count, false), ["go"] = (Go, false),
         ["tick"] = (Tick, false), ["choose"] = (Choose, false), ["click"] = (Click, false),
     };
 }

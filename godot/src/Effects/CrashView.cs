@@ -121,7 +121,7 @@ public sealed partial class CrashView : Node3D
     }
 
     /// <summary>A jet hits something hard at `at`, still moving with `speed`.</summary>
-    public void Explode(Vector3 at, Vector3 speed, bool onWater, JetPaint paint)
+    public void Explode(Vector3 at, Vector3 speed, bool onWater, JetPaint paint, bool inAir = false)
     {
         water = onWater;
         age = 0;
@@ -134,8 +134,12 @@ public sealed partial class CrashView : Node3D
         column.Color = onWater ? new Color(0.45f, 0.47f, 0.5f, 0.35f) : new Color(0.05f, 0.047f, 0.045f, 0.75f);
         ring.Color = onWater ? new Color(0.86f, 0.91f, 0.95f, 0.7f) : new Color(0.27f, 0.22f, 0.15f, 0.65f);
         Burst(ball, at + Vector3.Up * 2);
-        Burst(column, at + Vector3.Up * 3);
-        Burst(ring, at + Vector3.Up);
+        // High up there is neither dust nor a fire that goes on burning.
+        if (!inAir)
+        {
+            Burst(column, at + Vector3.Up * 3);
+            Burst(ring, at + Vector3.Up);
+        }
         if (onWater) Burst(spray, at);
         else Burst(sparks, at + Vector3.Up);
         flash.Position = at + Vector3.Up * 3;

@@ -6,7 +6,7 @@ using SkyRacers.Core;
 
 namespace SkyRacers;
 
-public enum Screen { None, Main, FreeFlight, Settings, Pause, Hangar, Loading }
+public enum Screen { None, Main, FreeFlight, Settings, Pause, Hangar, Loading, Race, Results, Online, Room }
 
 /// <summary>All menu screens. It only shows and changes settings; the game itself listens to the events.</summary>
 public sealed partial class Menus : Control
@@ -66,7 +66,8 @@ public sealed partial class Menus : Control
             return true;
         }
         if (Current == Screen.Hangar) settings.Save();
-        if (behind.Count == 0) return false;
+        // Out of a room or of the results only by choice.
+        if (Current is Screen.Room or Screen.Results || behind.Count == 0) return false;
         Show(behind.Pop());
         return true;
     }
@@ -84,9 +85,13 @@ public sealed partial class Menus : Control
             Screen.Main => MainPage(),
             Screen.FreeFlight => FreeFlightPage(),
             Screen.Settings => SettingsPage(),
-            Screen.Pause => PausePage(),
+            Screen.Pause => Net?.Client is null ? PausePage() : OnlinePausePage(),
+            Screen.Race => RacePage(),
+            Screen.Results => ResultsPage(),
+            Screen.Online => OnlinePage(),
+            Screen.Room => RoomPage(),
             Screen.Hangar => HangarPage(),
-            Screen.Loading => new LoadingPage(() => Progress?.Invoke() ?? 0),
+            Screen.Loading => new LoadingPage(() => Progress?.Invoke() ?? 0, () => Doing?.Invoke() ?? ""),
             _ => null,
         };
         if (page is null) return;
@@ -108,6 +113,7 @@ public sealed partial class Menus : Control
 
     public override void _Process(double dt)
     {
+        LookForRooms(dt);
         if (page is null) return;
         if (fade < 1)
         {
@@ -220,8 +226,9 @@ public sealed partial class Menus : Control
         box.AddChild(second);
         box.AddChild(Ui.Gap(34));
         box.AddChild(new MenuButton("FREE FLIGHT", "Fly wherever you like, in the classic canyon or an endless world.", () => Open(Screen.FreeFlight), true));
-        box.AddChild(new MenuButton("RACE", "", () => { }, true, tag: "being built") { Disabled = true });
-        box.AddChild(new MenuButton("DOGFIGHT", "", () => { }, true, tag: "being built") { Disabled = true });
+        box.AddChild(new MenuButton("RACE", "Through the gates against computer pilots and your own best time.", () => Open(Screen.Race), true));
+        box.AddChild(new MenuButton("DOGFIGHT", "Gun, missiles and flares against 1 to 3 friends online.", () => OpenOnline(GameMode.Dogfight), true, tag: "online"));
+        box.AddChild(new MenuButton("WITH FRIENDS", "Free flights, races and dogfights together.", () => OpenOnline(GameMode.Free), true, tag: "online"));
         box.AddChild(new MenuButton("HANGAR", "Choose your jet, its paint, and your gloves.", () => Open(Screen.Hangar), true));
         box.AddChild(new MenuButton("SETTINGS", "Picture, sound and controls.", () => Open(Screen.Settings), true));
         box.AddChild(new MenuButton("QUIT", "Back to Windows.", () => Quit?.Invoke(), true));
@@ -239,50 +246,9 @@ public sealed partial class Menus : Control
     private Control FreeFlightPage()
     {
         var (root, list, foot) = Panel("FREE FLIGHT", "Pick a world and the weather, then take off.", 860);
-        LineEdit seed = new() { Text = settings.Seed, PlaceholderText = "random", MaxLength = 32, CustomMinimumSize = new Vector2(300, 46), SizeFlagsHorizontal = SizeFlags.ExpandFill, Editable = !settings.ClassicWorld, CaretBlink = true };
-        seed.AddThemeFontOverride("font", Ui.Bold);
-        seed.AddThemeFontSizeOverride("font_size", 21);
-        seed.AddThemeStyleboxOverride("normal", Ui.Box(new Color(1, 1, 1, 0.07f), 5, 12));
-        seed.AddThemeStyleboxOverride("focus", Ui.Box(new Color(1, 1, 1, 0.05f), 5, 12, Ui.Accent));
-        seed.AddThemeStyleboxOverride("read_only", Ui.Box(new Color(1, 1, 1, 0.02f), 5, 12));
-        seed.TextChanged += t => settings.Seed = t;
-        list.AddChild(Row.Choice("World", "The classic canyon is hand made. An endless world is different for every seed.", new[] { (false, "Endless world"), (true, "Classic canyon") }, () => settings.ClassicWorld, v =>
-        {
-            settings.ClassicWorld = v;
-            seed.Editable = !v;
-        }));
-        list.AddChild(Ui.Gap(6));
-        Label seedName = Ui.Label("   Seed", 21, Ui.Soft);
-        seedName.CustomMinimumSize = new Vector2(150, 0);
-        list.AddChild(Side(seedName, seed, new MenuButton("New", "A new random world.", () =>
-        {
-            seed.Text = settings.Seed = GD.Randi().ToString();
-        })));
-        list.AddChild(Ui.Gap(6));
-        list.AddChild(Row.Choice("Jet", "Paint it in the hangar.", JetCatalog.All.Select(j => (j.Id, j.Name)).ToArray(), () => settings.JetId, Keep<string>(v => settings.JetId = v)));
+        WorldRows(list);
         list.AddChild(Row.Choice("Start", "On the runway you take off yourself: full throttle, then pull gently.", new[] { (true, "On the runway"), (false, "In the air") }, () => settings.StartOnRunway, v => settings.StartOnRunway = v));
-        list.AddChild(Heading("Sky"));
-        list.AddChild(Row.Slider("Time of day", "Sunrise is about 6:00 and sunset about 18:00.", 0, 23.75, 0.25, () => settings.TimeOfDay, Keep<double>(v => settings.TimeOfDay = v), Ui.Clock));
-        var times = new HBoxContainer();
-        times.AddThemeConstantOverride("separation", 6);
-        foreach (var (hour, name) in Times)
-        {
-            times.AddChild(new MenuButton(name, $"{name}: {Ui.Clock(hour)}.", () =>
-            {
-                settings.TimeOfDay = hour;
-                Changed?.Invoke();
-                foreach (Node n in list.GetChildren()) (n as MenuItem)?.QueueRedraw();
-            }) { CustomMinimumSize = new Vector2(name.Length * 9 + 14, 40), Letters = 17 });
-        }
-        list.AddChild(Ui.Gap(4));
-        list.AddChild(times);
-        list.AddChild(Ui.Gap(4));
-        list.AddChild(Row.Slider("Clouds", "How much of the sky is covered.", 0, 1, 0.05, () => settings.Clouds, Keep<double>(v => settings.Clouds = v), Ui.Percent));
-        list.AddChild(Row.Choice("Rain", "Dark clouds, rain and wet ground. A thunderstorm adds lightning.", new[] { (0.0, "Dry"), (0.35, "Light rain"), (0.7, "Rain"), (1.0, "Thunderstorm") }, () => settings.Rain, Keep<double>(v => settings.Rain = v)));
-        list.AddChild(Heading("Wind"));
-        list.AddChild(Row.Slider("Speed", "Strong wind pushes the jet sideways and raises waves.", 0, 25, 1, () => settings.WindSpeed, v => settings.WindSpeed = v, v => $"{v:0} m/s"));
-        list.AddChild(Row.Slider("Direction", "Where the wind blows to: 0 is north, 90 is east.", 0, 355, 5, () => settings.WindDirection, v => settings.WindDirection = v, v => $"{v:0}°"));
-        list.AddChild(Row.Slider("Turbulence", "Bumps in the air, strongest near the ground.", 0, 1, 0.05, () => settings.Turbulence, v => settings.Turbulence = v, Ui.Percent));
+        SkyRows(list);
         foot.AddChild(Side(new MenuButton("TAKE OFF", "Start flying.", () =>
         {
             settings.Save();
@@ -401,11 +367,12 @@ public sealed partial class Menus : Control
         };
         private readonly Func<float> progress;
         private readonly string tip = Tips[GD.Randi() % Tips.Length];
+        private readonly Func<string> doing;
         private float shown;
 
-        public LoadingPage(Func<float> progress)
+        public LoadingPage(Func<float> progress, Func<string> doing)
         {
-            this.progress = progress;
+            (this.progress, this.doing) = (progress, doing);
             SetAnchorsPreset(LayoutPreset.FullRect);
         }
 
@@ -422,7 +389,7 @@ public sealed partial class Menus : Control
             Ui.Write(this, Ui.Slanted, mid.X, mid.Y - 60, "SKY RACERS", 76, Ui.Text, HorizontalAlignment.Center, 1400);
             DrawRect(new Rect2(mid.X - 260, mid.Y + 20, 520, 4), new Color(1, 1, 1, 0.14f));
             DrawRect(new Rect2(mid.X - 260, mid.Y + 20, 520 * shown, 4), Ui.Accent);
-            Ui.Write(this, Ink.Font, mid.X, mid.Y + 52, "Building the world", 20, Ui.Soft, HorizontalAlignment.Center);
+            Ui.Write(this, Ink.Font, mid.X, mid.Y + 52, doing() is { Length: > 0 } now ? now : "Building the world", 20, Ui.Soft, HorizontalAlignment.Center);
             Ui.Write(this, Ink.Font, mid.X, Size.Y - 90, tip, 22, Ui.Soft, HorizontalAlignment.Center, 1400);
         }
     }
