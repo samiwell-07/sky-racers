@@ -31,6 +31,10 @@ public sealed class JetModel
     public Vector3 WingTip;
     /// <summary>Span and length in meters.</summary>
     public Vector3 Size;
+    /// <summary>Parts that ride on the bending wing: their usual height and their distance from the middle.</summary>
+    public readonly List<(Node3D Part, float Y, float X)> Carried = new();
+    /// <summary>How far the wing tips are bent up now, in meters.</summary>
+    public float Flex { get; private set; }
     public List<ShaderMaterial> Materials = new();
     public AirView Air = null!;
     private float sunShare = 1, pitch, roll, sweep;
@@ -66,10 +70,23 @@ public sealed class JetModel
             leg.Rotation = new Vector3((float)(1 - jet.GearDeploy) * Mathf.Pi / 2, 0, 0);
             leg.Visible = jet.GearDeploy > 0.02;
         }
+        // Wings bend up when they carry more, by about half a meter at most.
+        float bend = (float)Math.Clamp(jet.Flight.Telemetry.GLoad, -3, 9) / 9 * WingTip.X * 0.05f * (1 - (float)jet.GearDeploy * 0.6f);
+        Flex += (bend - Flex) * (float)MathUtil.DampFactor(9, dt);
+        float share = 1 / Math.Max(1, WingTip.X * WingTip.X);
+        foreach (var (part, y, x) in Carried) part.Position = part.Position with { Y = y + Flex * x * x * share };
+        foreach (ShaderMaterial m in Materials) m.SetShaderParameter("flex", new Vector2(Flex, share));
+        if (SwingLeft is not null && SwingRight is not null) (SwingRight.Rotation, SwingLeft.Rotation) = (SwingRight.Rotation with { Z = Flex / WingTip.X }, SwingLeft.Rotation with { Z = -Flex / WingTip.X });
         // Dims smoothly when the jet flies into a mountain's shadow.
         float target = Air.SunVisible(Root.GlobalPosition);
         sunShare += (target - sunShare) * (float)Math.Min(1, dt * 5);
         foreach (ShaderMaterial m in Materials) m.SetShaderParameter("sun_share", sunShare);
+    }
+
+    /// <summary>The afterburner's light on the tail.</summary>
+    public void Glow(float power)
+    {
+        foreach (ShaderMaterial m in Materials) m.SetShaderParameter("burn", power);
     }
 
     /// <summary>Frees the jet; its materials stop following the time of day.</summary>

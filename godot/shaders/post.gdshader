@@ -36,12 +36,37 @@ vec3 view_position(vec2 uv, mat4 inverse_projection) {
 }
 
 uniform bool plain = false;
+// A shock wave running over the picture: its middle, and how far it got (below 0 = none).
+uniform vec3 pulse = vec3(0.5, 0.5, -1.0);
+// Hot exhaust: where it starts and ends on the screen, how wide it is, and how strongly it shimmers.
+uniform vec4 heat_line = vec4(0.5);
+uniform vec2 heat_size = vec2(0.02, 0.0);
+uniform float now = 0.0;
+
+vec2 bent(vec2 uv, float aspect) {
+	vec2 wide = vec2(aspect, 1.0);
+	if (pulse.z >= 0.0) {
+		vec2 off = (uv - pulse.xy) * wide;
+		float r = length(off), at = (r - pulse.z * 1.3) / (0.035 + 0.09 * pulse.z);
+		uv += off / max(r, 0.001) / wide * exp(-at * at) * (1.0 - pulse.z) * 0.045 * sin(at * 2.0 + 0.8);
+	}
+	if (heat_size.y > 0.0) {
+		vec2 a = heat_line.xy * wide, b = heat_line.zw * wide - a, q = uv * wide - a;
+		float t = clamp(dot(q, b) / max(dot(b, b), 0.000001), 0.0, 1.0), d = length(q - b * t) / (heat_size.x * (1.0 + t));
+		if (d < 1.0) {
+			vec2 k = uv * vec2(aspect, 1.0) / heat_size.x;
+			uv += vec2(sin(k.y * 5.1 + now * 41.0) + sin(k.x * 3.7 - now * 29.0 + k.y * 2.0), sin(k.x * 4.6 + now * 37.0) + sin(k.y * 6.3 - now * 53.0)) * heat_size.x * 0.035 * (1.0 - d) * heat_size.y / wide;
+		}
+	}
+	return uv;
+}
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	if (plain) {
 		ALBEDO = textureLod(screen, uv, 0.0).rgb + textureLod(depth_map, uv, 0.0).r * 0.0001;
 	} else {
+	uv = bent(uv, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y);
 	vec3 view = view_position(uv, INV_PROJECTION_MATRIX);
 	float dist = length(view);
 	vec3 world = (INV_VIEW_MATRIX * vec4(view, 1.0)).xyz;

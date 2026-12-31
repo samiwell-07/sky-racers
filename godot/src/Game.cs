@@ -37,6 +37,7 @@ public sealed partial class Game : Node3D
     private CockpitView cockpit = null!;
     private GroundHandling wheels = null!;
     private LowFlightView stirred = null!;
+    private SonicView sonic = null!;
     private CrashView crash = null!;
     private Vector3 wreckAt, wreckCourse;
     private WorldSpec shownWorld;
@@ -112,6 +113,7 @@ public sealed partial class Game : Node3D
         weather = new Weather(world.World, settings.Weather);
         wheels = new GroundHandling(world.World.Airfield);
         scene.AddChild(stirred = new LowFlightView(world));
+        scene.AddChild(sonic = new SonicView(world.Air));
         scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
@@ -285,6 +287,8 @@ public sealed partial class Game : Node3D
         cockpit.Settle(ground);
         jetView.Visible = true;
         jetView.ResetTrails();
+        stirred.Clear();
+        sonic.Clear(jet.Flight.Telemetry.Speed / Air.At(y).SoundSpeed);
         jetView.Refresh(jet, 1, view.Camera.Position, 0);
         view.Snap(jetView.Model.Root.GlobalTransform);
         post.Cut();
@@ -321,7 +325,9 @@ public sealed partial class Game : Node3D
         if (pilot.Unconscious) stick = default;
         jet.Airbrake = controls.Held(GameAction.Airbrake);
         jet.FixedUpdate(dt, stick);
-        if (wheels.Update(jet, dt) == GroundEvent.HardLanding)
+        GroundEvent ground = wheels.Update(jet, dt);
+        if (ground == GroundEvent.Touchdown) stirred.Touchdown(ToGodot(jet.Position) + new Vector3(0, (float)(0.2 - jet.GearHeight), 0));
+        if (ground == GroundEvent.HardLanding)
         {
             Crash(CrashReason.HardLanding);
             return;
@@ -446,7 +452,11 @@ public sealed partial class Game : Node3D
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
         }
-        stirred.Refresh(respawn > 0 ? null : jet.Position, data.Heading, agl, t.Speed, wheels.Grounded);
+        stirred.Refresh(respawn > 0 ? null : jet.Position, data.Heading, agl, t.Speed, t.Mach, wheels.Grounded, dt);
+        Transform3D pose = jetView.Model.Root.GlobalTransform;
+        if (respawn <= 0 && sonic.Refresh(t, pose, jetView.Model.Size.Z, jetView.Model.SunShare, dt)) Boom(pose, agl);
+        sonic.Visible = !inside;
+        post.Heat(jetView.Exhaust, pose * new Vector3(0, 0, jetView.Model.Size.Z * 0.5f + 11), 1.7f, inside || respawn > 0 ? 0 : jetView.Heat);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
@@ -455,6 +465,16 @@ public sealed partial class Game : Node3D
         post.SharpDistance = inside ? 4 : 42;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
+    }
+
+    /// <summary>Faster than sound: the air lets go with a bang.</summary>
+    private void Boom(Transform3D pose, double agl)
+    {
+        view.Impulse = Math.Max(view.Impulse, 0.75);
+        post.Pulse(pose.Origin);
+        jetView.Aura?.Burst();
+        hud.Say("MACH 1", 1.8);
+        if (agl < 260) stirred.Boom(pose.Origin);
     }
 
     private void Contacts()

@@ -134,7 +134,8 @@ public sealed partial class JetBuilder
         WingShape wing = d.Wing;
         double lo = c.X - c.Span / 2 + 0.02, hi = c.X + c.Span / 2 - 0.02, zLo = Z(Edges(wing.Outline, lo).Back - c.Chord), zHi = Z(Edges(wing.Outline, hi).Back - c.Chord), mid = (zLo + zHi) / 2, yLo = Rise(wing, lo), yHi = Rise(wing, hi);
         double turn = -Math.Atan2(side * (zHi - zLo), hi - lo), cos = Math.Cos(turn), sin = Math.Sin(turn);
-        Node3D pivot = Pivot(Vector3.Zero, 0, Pivot(V(side * c.X, (yLo + yHi) / 2, mid) - origin, (float)turn, parent));
+        Node3D hinge = Pivot(V(side * c.X, (yLo + yHi) / 2, mid) - origin, (float)turn, parent), pivot = Pivot(Vector3.Zero, 0, hinge);
+        if (parent is null) model.Carried.Add((hinge, hinge.Position.Y, (float)c.X));
         var w = new MeshWriter();
         double root = wing.Outline.Max(p => p.F) - wing.Outline.Min(p => p.F), length = Edges(wing.Outline, c.X).Back - Edges(wing.Outline, c.X).Front, t = Math.Max(0.035, wing.Thickness * (0.30 + 0.70 * Math.Min(1, length / root)) * 0.17);
         Vector3 P(double x, double z, double y)

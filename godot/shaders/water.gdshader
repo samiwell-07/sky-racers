@@ -22,6 +22,61 @@ uniform vec3 fine_size = vec3(0.2, 0.05, 0.019);
 uniform vec2 wind_dir = vec2(1.0, 0.0);
 uniform float wind_speed = 6.0;
 
+// What a low, fast jet leaves behind: points of its path (x, z, age in seconds, strength), the area
+// they cover, how fast the outer waves run (m/s), and a ring from a sonic boom (x, z, radius, strength).
+uniform vec4 wake[16];
+uniform int wake_count = 0;
+uniform vec4 wake_area = vec4(0.0);
+uniform float wake_arm = 34.0;
+uniform vec4 boom_ring = vec4(0.0);
+
+// xy = added slope, z = foam.
+vec3 stirred(vec2 p) {
+	vec3 sum = vec3(0.0);
+	if (boom_ring.w > 0.0) {
+		vec2 off = p - boom_ring.xy;
+		float d = length(off), at = (d - boom_ring.z) / (6.0 + boom_ring.z * 0.03);
+		float band = exp(-at * at) * boom_ring.w;
+		sum += vec3(off / max(d, 0.1) * sin(at * 3.0) * 0.5, 0.55) * band;
+	}
+	if (wake_count > 1 && all(greaterThan(p, wake_area.xy)) && all(lessThan(p, wake_area.zw))) {
+		float nearest = 1.0e9, age = 0.0, strength = 0.0, along = 0.0, run = 0.0;
+		vec2 side = vec2(0.0);
+		for (int i = 0; i < wake_count - 1; i++) {
+			vec2 a = wake[i].xy, b = wake[i + 1].xy - a, q = p - a;
+			float size = max(dot(b, b), 0.01), t = clamp(dot(q, b) / size, 0.0, 1.0);
+			vec2 off = q - b * t;
+			float d = dot(off, off);
+			if (d < nearest) {
+				nearest = d;
+				side = off;
+				age = mix(wake[i].z, wake[i + 1].z, t);
+				strength = mix(wake[i].w, wake[i + 1].w, t);
+				along = run + t * sqrt(size);
+			}
+			run += sqrt(size);
+		}
+		// Right under the jet: a patch of water that its pressure whips up.
+		vec2 jet = wake[wake_count - 1].xy, course = normalize(jet - wake[wake_count - 2].xy + vec2(0.0001, 0.0)), off_jet = p - jet;
+		float ahead = dot(off_jet, course), beside = dot(off_jet, vec2(-course.y, course.x)), foot = exp(-beside * beside / 85.0 - (ahead + 5.0) * (ahead + 5.0) / (ahead > -5.0 ? 90.0 : 420.0)) * wake[wake_count - 1].w;
+		if (foot > 0.02) {
+			vec4 gust = texture(wave_map, vec2(ahead * 0.35 + now * 9.0, beside) / 13.0), finer = texture(wave_map, vec2(ahead * 0.3 + now * 14.0, beside * 1.1) / 5.0);
+			sum.xy += ((gust.xy - 0.5) * 1.3 + (finer.xy - 0.5) * 0.8) * foot;
+			sum.z += smoothstep(0.58, 0.80, gust.a * 0.55 + finer.a * 0.45 + foot * 0.22) * foot * 0.75;
+		}
+		float d = sqrt(nearest), arm = 6.0 + age * wake_arm, core = 3.2 + 9.0 * sqrt(age);
+		if (strength > 0.0 && d < arm + 14.0) {
+			vec4 torn = texture(wave_map, vec2(p.x + p.y * 0.3, p.y - p.x * 0.3) / 19.0 + age * 0.02), big = texture(wave_map, p / 71.0);
+			float streak = smoothstep(core, core * 0.25, d) * exp(-age * 0.75) * smoothstep(0.30, 0.62, torn.a * 0.6 + big.a * 0.25 + 0.28 * exp(-age * 2.0));
+			float width = 1.0 + age * 4.5, out_by = (d - arm) / width;
+			float front = exp(-out_by * out_by) * exp(-age * 1.5) * smoothstep(0.25, 0.7, torn.a + 0.12);
+			float ripple = sin((arm - d) * 2.6 / (1.0 + age * 1.6)) * smoothstep(arm + 2.0, arm - 1.0, d) * exp(-age * 0.9);
+			sum += vec3(side / max(d, 0.3) * ripple * 0.22 + (torn.xy - 0.5) * smoothstep(arm, 0.0, d) * exp(-age * 0.6) * 0.9, streak * 0.95 + front * 0.6) * strength;
+		}
+	}
+	return sum;
+}
+
 // From the world to a wave patch, whose X axis points along the wind.
 vec2 with_wind(vec2 p) {
 	return vec2(dot(p, wind_dir), dot(p, vec2(-wind_dir.y, wind_dir.x)));
@@ -73,6 +128,8 @@ void fragment() {
 		vec2 ripple = (texture(wave_map, p / 97.0 + vec2(-0.017, 0.012) * now).xy - 0.5) * 0.10 + (texture(wave_map, p / 23.0 + vec2(0.031, -0.043) * now).xy - 0.5) * 0.09 * fine;
 		tilt = mix(ripple * wave_strength, tilt, open);
 	}
+	vec3 stir = wake_count > 1 || boom_ring.w > 0.0 ? stirred(p) : vec3(0.0);
+	tilt += stir.xy;
 	vec3 n = normalize(vec3(-tilt.x, 1.0, -tilt.y));
 	// Waves facing away are hidden behind others: never let the reflection look into the water.
 	n = normalize(n + view * max(0.0, 0.06 - dot(n, view)));
@@ -123,7 +180,7 @@ void fragment() {
 	float sharp = (b.a - 0.5) * 0.75 + (b.z - 0.5) * 0.45 + (a.z - 0.5) * 0.45 + (c.a - 0.5) * 0.35 * fine, limit = mix(0.40, 0.17, smoothstep(5.0, 20.0, wind_speed));
 	float crest = smoothstep(limit, limit + 0.12, sharp) * open * smoothstep(4.0, 8.0, wind_speed) * mix(0.5, 1.0, middle);
 	float shore = smoothstep(0.35, 0.95, bank + (b.z - 0.5) * 0.7 + (c.a - 0.5) * 0.7);
-	float foam = clamp(crest * 0.85 + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)), 0.0, 1.0);
+	float foam = clamp(crest * 0.85 + shore * mix(0.14, 0.65, smoothstep(0.0, 0.3, open)) + stir.z, 0.0, 1.0);
 
 	vec3 color = mix(body, sky, mirror) * (1.0 - foam) + vec3(0.82) * foam * (sky_light + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit);
 

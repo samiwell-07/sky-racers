@@ -12,12 +12,14 @@ uniform float rough = 0.6;
 uniform float worn = 0.5;
 uniform float grain = 0.6;
 uniform vec3 glow = vec3(0.0);
+uniform vec2 flex = vec2(0.0);
 
 varying vec3 local;
 varying vec3 world_pos;
 
 void vertex() {
 	local = VERTEX;
+	VERTEX.y += flex.x * VERTEX.x * VERTEX.x * flex.y;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 

@@ -57,6 +57,26 @@ public sealed partial class PostView : Node3D
     /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
     public (int Height, int Steps) CloudDetail { get; set; } = (270, 26);
 
+    private double pulseAge = 9, clock;
+    private Vector3 pulseAt;
+
+    /// <summary>Sends a shock wave over the picture, starting at this place in the world.</summary>
+    public void Pulse(Vector3 at) => (pulseAge, pulseAt) = (0, at);
+
+    /// <summary>Hot air behind the engines, from and to these places; strength 0 = none.</summary>
+    public void Heat(Vector3 from, Vector3 to, float radius, float strength)
+    {
+        if (strength < 0.02f || camera.IsPositionBehind(from) || camera.IsPositionBehind(to))
+        {
+            post.SetShaderParameter("heat_size", Vector2.Zero);
+            return;
+        }
+        Vector2 size = GetViewport().GetVisibleRect().Size, a = camera.UnprojectPosition(from) / size, b = camera.UnprojectPosition(to) / size;
+        float near = Math.Max(1, camera.GlobalPosition.DistanceTo(from)), wide = radius / near / (2 * Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2));
+        post.SetShaderParameter("heat_line", new Vector4(a.X, a.Y, b.X, b.Y));
+        post.SetShaderParameter("heat_size", new Vector2(Mathf.Clamp(wide, 0.004f, 0.3f), strength));
+    }
+
     /// <summary>Lets go of the camera, before this is replaced.</summary>
     public void Release()
     {
@@ -88,6 +108,13 @@ public sealed partial class PostView : Node3D
 
         // Only moving forward blurs: the last position is seen with today's direction, so turning keeps
         // mountains and the horizon sharp. The same at any frame rate: a shutter open for 1/550 s.
+        clock = (clock + dt) % 100;
+        pulseAge += dt;
+        const double pulseTime = 0.55;
+        bool pulsing = pulseAge < pulseTime && !camera.IsPositionBehind(pulseAt);
+        Vector2 center = pulsing ? camera.UnprojectPosition(pulseAt) / size : Vector2.Zero;
+        post.SetShaderParameter("pulse", new Vector3(center.X, center.Y, pulsing ? (float)(pulseAge / pulseTime) : -1));
+        post.SetShaderParameter("now", (float)clock);
         Transform3D now = camera.GetCameraTransform();
         var before = new Transform3D(now.Basis, cut ? now.Origin : lastEye);
         post.SetShaderParameter("last_view", camera.GetCameraProjection() * new Projection(before.AffineInverse()));

@@ -61,6 +61,9 @@ public sealed partial class JetAura : Node3D
         AddChild(sparks);
     }
 
+    /// <summary>The cloud flares up at the moment the jet gets faster than sound.</summary>
+    public void Burst() => cone = 1.5f;
+
     /// <summary>The belly or a wing touches the ground.</summary>
     public void Scrape() => scraping = 0.7;
 

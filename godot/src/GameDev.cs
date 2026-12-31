@@ -21,6 +21,7 @@ namespace SkyRacers;
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
 ///   --crash t, --scrape t, --hurt t   break it
+///   --boom t   break through the speed of sound
 ///   --vapor wing,cone   force the vapor on, each 0 to 1
 /// </summary>
 public sealed partial class Game
@@ -151,6 +152,7 @@ public sealed partial class Game
         if (At("lamps")) jetView.LightsOn = !jetView.LightsOn;
         if (At("crash")) Crash(world.World.WaterLevelAt(jet.Position.X, jet.Position.Z) > world.World.HeightAt(jet.Position.X, jet.Position.Z) ? CrashReason.Water : CrashReason.Ground);
         if (At("scrape")) jetView.Aura?.Scrape();
+        if (At("boom")) sonic.Force = true;
         if (Numbers("vapor") is { } fog && jetView.Aura is { } aura) aura.Forced = new Vector2((float)fog[0], (float)fog[1]);
         if (At("hurt")) jet.Damage.Apply(0.7);
         foreach (string p in options.GetValueOrDefault("press", "").Split(',', StringSplitOptions.RemoveEmptyEntries))

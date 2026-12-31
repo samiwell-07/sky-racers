@@ -15,8 +15,11 @@ void vertex() {
 
 void fragment() {
 	float edge = 1.0 - abs(UV.x * 2.0 - 1.0);
-	float n = texture(noise_map, vec2(UV.x * 0.13, UV.y * 0.05)).r;
-	ALPHA = COLOR.a * smoothstep(0.0, 0.7, edge) * (0.55 + n * 0.7);
+	// Wisps that wind around the middle, torn more and more as they get older and thinner.
+	float n = texture(noise_map, vec2(UV.x * 0.13, UV.y * 0.05)).r, fine = texture(noise_map, vec2(UV.x * 0.35 + UV.y * 0.06, UV.y * 0.21)).g;
+	float torn = n * 0.6 + fine * 0.4;
+	edge = clamp(edge + (torn - 0.5) * 0.9, 0.0, 1.0);
+	ALPHA = clamp(COLOR.a * smoothstep(0.05, 0.95, edge) * edge * (0.25 + torn * 1.35), 0.0, 1.0);
 	vec3 light = sky_light * 1.1 + sun_light * 0.3 * sun_visible(world_pos);
 	ALBEDO = mix(tone * COLOR.rgb * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

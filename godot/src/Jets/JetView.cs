@@ -84,11 +84,15 @@ public sealed partial class JetView : Node3D
     private readonly ShaderMaterial flame, vapor;
     private readonly Node3D flames = new();
     private readonly Trail left, right;
+    /// <summary>Whirls that roll up at the wing roots in a hard pull, and frozen exhaust high up.</summary>
+    private readonly Trail[] roots = new Trail[2], frost = new Trail[2];
+    private readonly Vector3 root;
     private readonly List<(Sprite3D Light, bool Blinks, float Phase)> lights = new();
     private readonly AirView air;
     private readonly Vec3 at = new();
     private readonly Quat turn = new();
-    private double burn, time;
+    private double burn, spike, time;
+    private bool lit;
 
     public JetView(JetDefinition jet, JetLook look, AirView air, float ghost = 1)
     {
@@ -101,11 +105,17 @@ public sealed partial class JetView : Node3D
         Model.Root.AddChild(flames);
         vapor = air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/vapor.gdshader") });
         vapor.SetShaderParameter("noise_map", Noise.Texture);
-        left = new Trail(vapor, 1.1f, 0.12f, 1.3f);
-        right = new Trail(vapor, 1.1f, 0.12f, 1.3f);
+        left = new Trail(vapor, 0.9f, 0.10f, 1.15f);
+        right = new Trail(vapor, 0.9f, 0.10f, 1.15f);
         AddChild(left);
         AddChild(right);
         Vector3 tip = Model.WingTip;
+        root = new Vector3(tip.X * 0.27f, Model.WingHeight + 0.55f, Mathf.Lerp(Model.WingEdges.X, Model.WingEdges.Z, 0.25f));
+        for (int i = 0; i < 2; i++)
+        {
+            AddChild(roots[i] = new Trail(vapor, 0.30f, 0.30f, 1.7f, 2.5f));
+            AddChild(frost[i] = new Trail(vapor, 24, 0.9f, 15, 34));
+        }
         Lamp(new Vector3(-tip.X, tip.Y + 0.1f, tip.Z), new Color(1, 0.08f, 0.05f), false, 0);
         Lamp(new Vector3(tip.X, tip.Y + 0.1f, tip.Z), new Color(0.1f, 1, 0.3f), false, 0);
         foreach (Vector3 fin in Model.FinTips) Lamp(fin, new Color(1, 1, 1), true, fin.X);
@@ -117,6 +127,9 @@ public sealed partial class JetView : Node3D
     /// <summary>Vapor, damage smoke and sparks; ghosts have none.</summary>
     public JetAura? Aura { get; }
     public bool LightsOn { get; set; } = true;
+    /// <summary>How hot the exhaust is, 0 to 1, and where it leaves the jet.</summary>
+    public float Heat { get; private set; }
+    public Vector3 Exhaust => Model.Root.GlobalTransform * new Vector3(0, Model.Nozzles[0].At.Y, Model.Nozzles[0].At.Z);
     /// <summary>The whole jet; its trails stay in any case.</summary>
     public bool ShowBody { get => Model.Root.Visible; set => Model.Root.Visible = value; }
 
@@ -145,6 +158,7 @@ public sealed partial class JetView : Node3D
     {
         var s = new Sprite3D { Texture = Glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.016f, Modulate = c * 2.5f, Position = p, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         Model.Root.AddChild(s);
+        if (!blinks) Model.Carried.Add((s, p.Y, p.X));
         lights.Add((s, blinks, phase));
     }
 
@@ -175,6 +189,8 @@ public sealed partial class JetView : Node3D
     {
         left.Clear();
         right.Clear();
+        foreach (Trail t in roots) t.Clear();
+        foreach (Trail t in frost) t.Clear();
         Aura?.Clear();
     }
 
@@ -189,7 +205,13 @@ public sealed partial class JetView : Node3D
         FlightTelemetry t = jet.Flight.Telemetry;
         double throttle = jet.Flight.State.Throttle, target = t.Afterburner ? 0.75 + 0.25 * (throttle - 0.85) / 0.15 : Math.Max(0, throttle - 0.6) * 0.5;
         burn += (target - burn) * Math.Min(1, dt * 8);
-        flame.SetShaderParameter("power", (float)burn);
+        // It lights with a bang: longer and brighter for a moment.
+        if (t.Afterburner && !lit) spike = 0.55;
+        lit = t.Afterburner;
+        spike *= Math.Exp(-dt * 5);
+        Heat = (float)(Math.Clamp(throttle, 0, 1) * 0.4 + burn * 0.6);
+        flame.SetShaderParameter("power", (float)(burn * (1 + spike)));
+        Model.Glow((float)(burn * (1 + spike)));
         flame.SetShaderParameter("now", (float)(time % 100));
         foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03;
 
@@ -197,7 +219,16 @@ public sealed partial class JetView : Node3D
         float wet = (float)Math.Max(MathUtil.Smoothstep(3.6, 6.5, t.GLoad), MathUtil.Smoothstep(0.16, 0.26, Math.Abs(t.Aoa)) * MathUtil.Smoothstep(80, 140, t.Speed));
         if (dt > 0) Aura?.Refresh(jet, Model.SunShare, dt);
         Transform3D pose = Model.Root.GlobalTransform;
-        Vector3 tip = Model.WingTip;
+        Vector3 tip = Model.WingTip + new Vector3(0, Model.Flex, 0);
+        // Whirls need a wing that meets the air at a steep angle, and damp air.
+        float whirl = (float)(MathUtil.Smoothstep(0.13, 0.27, t.Aoa) * MathUtil.Smoothstep(75, 130, t.Speed) * (1 - MathUtil.Smoothstep(4500, 8500, at.Y))), ice = (float)(MathUtil.Smoothstep(7600, 8600, at.Y) * (1 - MathUtil.Smoothstep(17000, 20000, at.Y))) * 0.75f;
+        for (int i = 0; i < 2; i++)
+        {
+            int side = i == 0 ? 1 : -1;
+            roots[i].Step(pose * (root * new Vector3(side, 1, 1)), whirl * 0.62f, eye, dt);
+            Vector3 pipe = Model.Nozzles[i % Model.Nozzles.Count].At;
+            if (i < Model.Nozzles.Count) frost[i].Step(pose * (pipe + new Vector3(0, 0, 9)), ice, eye, dt);
+        }
         right.Step(pose * tip, wet, eye, dt);
         left.Step(pose * new Vector3(-tip.X, tip.Y, tip.Z), wet, eye, dt);
 

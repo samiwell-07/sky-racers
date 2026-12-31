@@ -10,6 +10,8 @@ uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform float heat = 0.0;
 uniform float cooling = 2.2;
 uniform float sun_share = 1.0;
+// 1 = fine spray, which light passes through: no dark side.
+uniform float airy = 0.0;
 
 varying flat float age;
 varying flat float id;
@@ -37,7 +39,7 @@ void fragment() {
 	}
 	// Round shading: the side toward the sun is bright.
 	vec3 n = normalize(vec3(spread + (big.gb - 0.5) * 1.3, 0.75)), sun = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
-	vec3 smoke = COLOR.rgb * (sky_light * (0.65 + 0.35 * n.y) + sun_light * sun_share * clamp(dot(n, sun) * 0.6 + 0.32, 0.0, 1.0) * 0.8) * (0.55 + 0.7 * lump);
+	vec3 smoke = COLOR.rgb * (sky_light * (0.65 + 0.35 * n.y) + sun_light * sun_share * mix(clamp(dot(n, sun) * 0.6 + 0.32, 0.0, 1.0), 0.62, airy) * 0.8) * mix(0.55 + 0.7 * lump, 1.0, airy * 0.7);
 	float hot = clamp(heat * (1.15 - age * cooling) + (lump - 0.55) * 1.1 - r * 0.35, 0.0, 1.0) * step(0.001, heat);
 	vec3 fire = mix(vec3(0.75, 0.07, 0.008), vec3(1.0, 0.62, 0.20), smoothstep(0.25, 0.9, hot)) * hot * hot * 9.0;
 	ALBEDO = smoke * (1.0 - hot * 0.8) + fire;

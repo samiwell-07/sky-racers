@@ -45,8 +45,9 @@ float density(vec3 p) {
 		return 0.0;
 	}
 	vec3 q = vec3(p.x, p.y, p.z - flown);
-	float puff = texture(puff_map, q * vec3(0.30, 0.42, 0.11)).r * 0.65 + texture(puff_map, q * vec3(0.9, 1.1, 0.34)).r * 0.35;
-	return clamp(d * (0.25 + 1.7 * puff) - (1.0 - puff) * 0.62, 0.0, 1.0);
+	// Streaks along the flow, much longer than they are wide.
+	float puff = texture(puff_map, q * vec3(0.42, 0.50, 0.075)).r * 0.6 + texture(puff_map, q * vec3(1.3, 1.5, 0.22)).r * 0.4;
+	return clamp(d * (0.15 + 1.9 * puff) - (1.0 - puff) * 0.66, 0.0, 1.0);
 }
 
 void fragment() {
@@ -66,7 +67,7 @@ void fragment() {
 		if (d <= 0.0) {
 			continue;
 		}
-		float block = exp(-d * dt * 2.1);
+		float block = exp(-d * dt * 0.85);
 		// The upper side is in the sun, the lower side in its own shade.
 		light += through * (1.0 - block) * (0.62 + 0.38 * smoothstep(0.0, 1.0, p.y));
 		through *= block;
@@ -81,5 +82,5 @@ void fragment() {
 	vec3 world_dir = normalize((INV_VIEW_MATRIX * vec4(-VIEW, 0.0)).xyz);
 	float glow = 0.30 + 0.55 * pow(max(dot(world_dir, sun_dir), 0.0), 6.0);
 	ALBEDO = (sun_light * sun_share * glow + sky_light * 0.85) * (light / alpha);
-	ALPHA = alpha * 0.94;
+	ALPHA = alpha * 0.90;
 }

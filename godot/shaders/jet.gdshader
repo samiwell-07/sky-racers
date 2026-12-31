@@ -26,13 +26,21 @@ uniform int nation = 0;
 uniform vec3 wing_mark = vec3(0.0);
 uniform vec3 side_mark = vec3(0.0);
 
+// How far the wing tips bend up (meters), and 1 / half span squared.
+uniform vec2 flex = vec2(0.0);
+// Light of the afterburner on the tail.
+uniform float burn = 0.0;
+
 varying vec3 local;
 varying vec3 local_normal;
 varying vec3 world_pos;
 
 void vertex() {
 	// COLOR.rgb tints parts, COLOR.a = 0 marks bare metal. UV2 is not used.
-	local = VERTEX + INSTANCE_CUSTOM.xyz * 0.0;
+	local = VERTEX;
+	if (COLOR.a > 0.95 || COLOR.a < 0.5) {
+		VERTEX.y += flex.x * VERTEX.x * VERTEX.x * flex.y;
+	}
 	local_normal = NORMAL;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -181,7 +189,7 @@ void fragment() {
 	ALBEDO = albedo;
 	SPECULAR = 0.0;
 	ROUGHNESS = rough;
-	EMISSION = soft_light(albedo, metal, rough, n, view, 1.0 - gap * 0.5);
+	EMISSION = soft_light(albedo, metal, rough, n, view, 1.0 - gap * 0.5) + albedo * vec3(1.0, 0.36, 0.10) * burn * smoothstep(tail_z - 3.2, tail_z + 0.4, local.z) * 0.9;
 	FOG = vec4(haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }
 

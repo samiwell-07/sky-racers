@@ -42,6 +42,9 @@ public sealed partial class WorldView : Node3D
         AddChild(runway = Runway());
     }
 
+    /// <summary>The water's material, for what happens on its surface.</summary>
+    public ShaderMaterial Water => water;
+
     private readonly Node3D runway;
     public bool RunwayVisible { set => runway.Visible = value; }
     public Horizon Horizon { get; } = new();
