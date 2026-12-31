@@ -152,7 +152,7 @@ public sealed partial class CockpitView
         lightSwitch.Transform = CockpitParts.Panel.Frame * new Transform3D(new Basis(Vector3.Right, -switchAt * 0.38f), new Vector3(CockpitParts.LightSwitch.X, CockpitParts.LightSwitch.Y, 0.003f));
 
         void Turn(Node3D needle, double value) => needle.Rotation = new Vector3(CockpitParts.Panel.Frame.Basis.GetEuler().X, 0, 0) + new Vector3(0, 0, -CockpitArt.DialAngle((float)value));
-        Turn(speedNeedle, MathUtil.Clamp(data.KmH / 1400, 0, 1.03));
+        Turn(speedNeedle, MathUtil.Clamp(data.Mach / 3.5, 0, 1.03));
         double hundreds = Math.Max(0, data.Altitude) / 100;
         Turn(longNeedle, hundreds % 10 / 10);
         Turn(altNeedle, MathUtil.Clamp(hundreds / 100, 0, 1));

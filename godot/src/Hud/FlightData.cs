@@ -12,7 +12,7 @@ public readonly record struct Contact(ContactKind Kind, Vec3 At, string Label = 
 /// <summary>Everything the instruments show, refreshed once per frame. Angles in degrees.</summary>
 public sealed class FlightData
 {
-    public double Speed, Altitude, Agl, Climb, Heading, Pitch, Bank, G = 1, Aoa, Throttle, Gear, Health = 1, Time;
+    public double Speed, Mach, Altitude, Agl, Climb, Heading, Pitch, Bank, G = 1, Aoa, Throttle, Gear, Health = 1, Time;
     /// <summary>Where the jet is really going, relative to its nose: right and up.</summary>
     public double PathRight, PathUp;
     public bool Afterburner, Airbrake, Lights, Stall, PullUp, Grounded, Crashed;
@@ -34,6 +34,7 @@ public sealed class FlightData
         At.Copy(s.Position);
         Time += dt;
         Speed = t.Speed;
+        Mach = t.Mach;
         Altitude = s.Position.Y;
         Agl = agl;
         Climb = s.Velocity.Y;

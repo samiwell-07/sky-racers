@@ -29,7 +29,7 @@ public class FlightTests
         foreach (JsonElement f in Ref.GetProperty("flights").EnumerateArray())
         {
             string id = f.GetProperty("id").GetString()!;
-            var jet = new Aircraft(JetCatalog.Get(id));
+            var jet = new Aircraft(WebJets.Get(id));
             Assert.Equal(id, jet.Definition.Id);
             jet.Reset(new Vec3(0, 900, 0), new Quat(), 160, 0.5);
             jet.Flight.Wind.Set(6, 0, 2);
@@ -49,9 +49,9 @@ public class FlightTests
     public void TakeoffMatchesTheWebVersion()
     {
         RunwayRect r = new ClassicWorld().Airfield;
-        var jet = new Aircraft(JetCatalog.Get("falcon"));
+        var jet = new Aircraft(WebJets.Get("falcon"));
         var ground = new GroundHandling(r);
-        jet.Reset(new Vec3(r.X, r.Height + Aircraft.GearHeight, r.Z + r.HalfLength - 80), new Quat(), 0, 0, true);
+        jet.Reset(new Vec3(r.X, r.Height + JetDesign.UsualGearHeight, r.Z + r.HalfLength - 80), new Quat(), 0, 0, true);
         ground.Reset(true, 0);
         int row = 0;
         for (int i = 0; i < 1800; i++)

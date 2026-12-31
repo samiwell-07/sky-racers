@@ -56,7 +56,7 @@ public sealed class Weather
 /// <summary>What sustained G does to the pilot (effects/GTolerance.ts): tunnel vision, then passing out.</summary>
 public sealed class GTolerance
 {
-    private const double BlackoutOnset = 6, RedoutOnset = -2, Lag = 1.2, OutSeconds = 2.5;
+    private const double BlackoutOnset = 6.4, RedoutOnset = -2, Lag = 1.2, OutSeconds = 2.5;
     private double g = 1, outTime;
 
     /// <summary>0..1: how dark, or how red, the view is.</summary>
@@ -80,7 +80,7 @@ public sealed class GTolerance
             outTime = Math.Max(0, outTime - dt);
             Blackout = outTime > 0 ? 1 : 0.999;
         }
-        else Blackout += g > BlackoutOnset ? (g - BlackoutOnset) * 0.32 * dt : -(0.35 + (BlackoutOnset - g) * 0.08) * dt;
+        else Blackout += g > BlackoutOnset ? (g - BlackoutOnset) * 0.065 * dt : -(0.35 + (BlackoutOnset - g) * 0.08) * dt;
         Redout += g < RedoutOnset ? (RedoutOnset - g) * 0.45 * dt : -(0.35 + (g - RedoutOnset) * 0.08) * dt;
         Blackout = Clamp(Blackout, 0, 1);
         Redout = Clamp(Redout, 0, 1);

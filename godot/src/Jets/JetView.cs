@@ -96,8 +96,8 @@ public sealed partial class JetView : Node3D
         Model = JetBuilder.Build(jet, look, air, ghost);
         AddChild(Model.Root);
         flame = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/flame.gdshader") };
-        foreach (var (nozzle, radius) in Model.Nozzles)
-            flames.AddChild(new MeshInstance3D { Mesh = FlameMesh(radius), MaterialOverride = flame, Position = nozzle - new Vector3(0, 0, 0.25f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        foreach (JetNozzle n in Model.Nozzles)
+            if (n.Burner) flames.AddChild(new MeshInstance3D { Mesh = FlameMesh(n.Radius), MaterialOverride = flame, Position = n.At - new Vector3(0, 0, 0.25f), Scale = new Vector3(1, n.FlatY, 1), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         Model.Root.AddChild(flames);
         vapor = air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/vapor.gdshader") });
         vapor.SetShaderParameter("noise_map", Noise.Texture);
@@ -193,6 +193,7 @@ public sealed partial class JetView : Node3D
         flame.SetShaderParameter("now", (float)(time % 100));
         foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03;
 
+        Model.Strips.Visible = LightsOn && air.Night > 0.25f;
         float wet = (float)Math.Max(MathUtil.Smoothstep(3.6, 6.5, t.GLoad), MathUtil.Smoothstep(0.16, 0.26, Math.Abs(t.Aoa)) * MathUtil.Smoothstep(80, 140, t.Speed));
         if (dt > 0) Aura?.Refresh(jet, Model.SunShare, dt);
         Transform3D pose = Model.Root.GlobalTransform;

@@ -43,7 +43,7 @@ tested on its own.
 | G-11 | Sound: engine, wind, warnings, effects | - | Open | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
 | G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
 | G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
-| G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Claimed | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
+| G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Done | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
 
 ## 2. Visuals
 
@@ -70,7 +70,7 @@ From the "six prompts" reel. Built in Godot only.
 | V-17 | Particle simulation: fireball, debris and smoke in a crash, sparks when scraping, smoke from a damaged jet | Copilot | Done | G-07 | `godot/src/Effects/` | Crashes, scrapes and damage can each be told apart by what you see |
 | V-18 | Anamorphic lens: a wide streak and soft reflections when looking toward the sun or bright lamps | Copilot | Done | V-06 | `godot/shaders/` | It shows only for very bright light, hides behind mountains, and can be turned off |
 | V-19 | Better menus, hangar and on-screen instruments | Copilot | Claimed | G-09, G-10 | `godot/src/Menu/`, `godot/src/Hud/` | Every screen shares one clear style and is easy to use with mouse, keyboard and controller |
-| V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Claimed | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
+| V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Done | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
 | V-21 | More realistic world: ground, coasts, sky and light | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
 | V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Claimed | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
 

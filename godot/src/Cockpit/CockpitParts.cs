@@ -233,7 +233,7 @@ public sealed class CockpitParts
             Body.Round(new[] { (r + 0.0055f, 0f), (r + 0.0055f, 0.006f), (r + 0.004f, 0.0085f), (r + 0.001f, 0.0085f), (r - 0.0005f, 0.0040f) }, 44, Dark);
             Screws(p, at.X, at.Y, 0.0655f, 0.0655f);
         }
-        Art.Dial(p, Speedometer.X, Speedometer.Y, DialRadius, "SPEED", "KM/H x100", 7, 2, 0.86f);
+        Art.Dial(p, Speedometer.X, Speedometer.Y, DialRadius, "MACH", "", 7, 0.5f);
         Art.Dial(p, Altimeter.X, Altimeter.Y, DialRadius, "ALT", "100 M", 10, 1);
         Knob(p, 0.268f, -0.075f, 0.0075f, 0.012f, 0.4f, "BARO", 9);
         Knob(p, 0.268f, -0.118f, 0.0075f, 0.012f, -0.9f, "DIM", 9);

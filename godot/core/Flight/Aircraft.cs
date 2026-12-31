@@ -4,40 +4,6 @@ using System.Linq;
 
 namespace SkyRacers.Core;
 
-/// <summary>Factory paint, as 0xRRGGBB.</summary>
-public sealed record JetPaint(int Base, int Dark, int Light, int Marking);
-
-/// <summary>A flyable jet. Speed, Agility and Acceleration are 1-5 ratings for the menu.</summary>
-public sealed record JetDefinition(string Id, string Name, string Description, FlightConfig Flight, JetPaint Paint, int Speed, int Agility, int Acceleration);
-
-/// <summary>The five jets (entities/jet/jetCatalog.ts).</summary>
-public static class JetCatalog
-{
-    public static readonly IReadOnlyList<JetDefinition> All = new JetDefinition[]
-    {
-        new("falcon", "F-90 Falcon", "Balanced swept-wing fighter with twin fins and twin engines.",
-            FlightConfig.Default, new(0x7b8288, 0x5c6369, 0x959ca1, 0x30353a), 3, 3, 3),
-        new("viper", "V-7 Viper", "Light single-engine, single-fin fighter with clipped swept wings and agile handling.",
-            FlightConfig.Default with { MaxRollRate = 4.4, MaxPitchRate = 1.5, MaxThrust = 27, LiftCoefficient = 0.0018, DragCoefficient = 0.00066, RateResponse = 8 },
-            new(0x6f7a5a, 0x4e5740, 0x8c946e, 0x2c3024), 2, 5, 3),
-        new("raptor", "R-22 Raptor", "Broad diamond-wing interceptor with twin engines and canted twin fins: fast, heavy handling.",
-            FlightConfig.Default with { MaxThrust = 37, DragCoefficient = 0.00057, MaxRollRate = 2.5, MaxPitchRate = 1.0, MaxG = 8, ThrottleRate = 0.8 },
-            new(0x596470, 0x3e4650, 0x7b8794, 0x1f242a), 5, 2, 5),
-        new("kestrel", "K-31 Kestrel", "Canard-delta technical racer: strong low-speed lift and responsive controls, but modest speed and acceleration.",
-            FlightConfig.Default with
-            {
-                MaxThrust = 24, ThrottleRate = 0.55, DragCoefficient = 0.00076, LiftCoefficient = 0.002, MaxRollRate = 3.9, MaxPitchRate = 1.45, RateResponse = 7.3,
-                MinControlSpeed = 25, FullControlSpeed = 90, StallWarningSpeed = 65, DirectionalStability = 3.6,
-            },
-            new(0x71818c, 0x4d5c68, 0xa0afb6, 0x233945), 1, 4, 2),
-        new("specter", "S-12 Specter", "Forward-swept pursuit fighter: strong speed and acceleration with moderate agility, below the Raptor in outright pace.",
-            FlightConfig.Default with { MaxThrust = 33, ThrottleRate = 0.7, DragCoefficient = 0.00059, MaxRollRate = 3.5, MaxPitchRate = 1.28, RateResponse = 6.5, DirectionalStability = 3.15 },
-            new(0x696b7e, 0x454759, 0x9295a7, 0x272938), 4, 3, 4),
-    };
-
-    public static JetDefinition Get(string id) => All.FirstOrDefault(j => j.Id == id) ?? All[0];
-}
-
 /// <summary>Airframe health, 1 = intact. Damage weakens the controls and adds drag; 0 is destroyed.</summary>
 public sealed class DamageModel
 {
@@ -65,15 +31,9 @@ public sealed class DamageModel
 /// </summary>
 public sealed class Aircraft
 {
-    /// <summary>Bottom of the wheels below the jet's origin.</summary>
-    public const double GearHeight = 2.25;
-
-    /// <summary>Airframe points used for collision, in the jet's own axes.</summary>
-    public static readonly Vec3[] CollisionPoints =
-    {
-        new(0, 0, -10.2), new(0, -0.9, -3), new(0, -0.9, 4), new(-6.6, 0, 4), new(6.6, 0, 4), new(-3.8, -0.65, 2.2), new(3.8, -0.65, 2.2),
-        new(-4.3, -0.05, 8.5), new(4.3, -0.05, 8.5), new(-2.2, 3.7, 7.5), new(2.2, 3.7, 7.5), new(0, -0.5, 9.3),
-    };
+    /// <summary>How many points of the airframe are checked for collisions.</summary>
+    public const int PointCount = 12;
+    private readonly Vec3[] frame;
 
     /// <summary>Wing, stabilizer and fin tips: touching the ground with these is a scrape, not a crash.</summary>
     public static bool IsExtremity(int point) => point is >= 3 and <= 10;
@@ -86,7 +46,12 @@ public sealed class Aircraft
     {
         Definition = definition;
         Flight = new FlightModel(definition.Flight);
+        frame = JetDesign.CollisionPoints(definition.Id);
+        GearHeight = JetDesign.Find(definition.Id)?.Gear.Height ?? JetDesign.UsualGearHeight;
     }
+
+    /// <summary>Bottom of the wheels below the jet's origin.</summary>
+    public double GearHeight { get; }
 
     public JetDefinition Definition { get; }
     public FlightModel Flight { get; }
@@ -132,6 +97,7 @@ public sealed class Aircraft
         m.Pitch = 0.7 + 0.3 * h;
         m.Lift = 0.85 + 0.15 * h;
         m.Thrust = 0.8 + 0.2 * h;
+        m.Flaps = GearDeploy;
         m.Drag = 1 + GearDeploy * 0.7 + airbrakeDeploy * 2.2 + (1 - h) * 0.5;
     }
 
@@ -147,7 +113,7 @@ public sealed class Aircraft
     {
         Vec3 p = previous ? prevPosition : Flight.State.Position;
         Quat q = previous ? prevOrientation : Flight.State.Orientation;
-        for (int i = 0; i < CollisionPoints.Length; i++) (result[i] ??= new Vec3()).Copy(CollisionPoints[i]).ApplyQuaternion(q).Add(p);
+        for (int i = 0; i < PointCount; i++) (result[i] ??= new Vec3()).Copy(frame[i]).ApplyQuaternion(q).Add(p);
     }
 
     private static double MoveToward(double value, double target, double maxDelta) =>

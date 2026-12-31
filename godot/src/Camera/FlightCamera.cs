@@ -9,7 +9,7 @@ public enum View { Chase, Cockpit }
 /// <summary>The camera: behind the jet, or at the pilot's eyes.</summary>
 public sealed class FlightCamera
 {
-    private const float Distance = 22, Height = 5, LookDown = 6, ChaseFov = 68, CockpitFov = 66, SpeedFov = 8, HeadDown = 6;
+    private const float LookDown = 6, ChaseFov = 68, CockpitFov = 66, SpeedFov = 8, HeadDown = 6;
     private Quaternion smooth = Quaternion.Identity;
     private Vector3 position, sway;
     private float fov = ChaseFov;
@@ -27,7 +27,12 @@ public sealed class FlightCamera
     /// <summary>Added by crashes and hits; fades by itself.</summary>
     public double Impulse { get; set; }
 
-    private static Vector3 Offset => new(0, Height, Distance);
+    /// <summary>Length of the jet in meters: big ones are seen from farther away.</summary>
+    public float JetLength { get; set; } = 18;
+    /// <summary>Extra distance from speed and from accelerating, in meters.</summary>
+    private float behind;
+    private float Distance => 6 + JetLength * 0.9f + behind;
+    private Vector3 Offset => new(0, 1.2f + JetLength * 0.21f, Distance);
 
     /// <summary>Jumps to its place behind the jet, without gliding there.</summary>
     public void Snap(Transform3D jet)
@@ -35,6 +40,7 @@ public sealed class FlightCamera
         smooth = jet.Basis.GetRotationQuaternion();
         position = jet.Origin + smooth * Offset;
         sway = Vector3.Zero;
+        behind = 5;
     }
 
     /// <summary>After a crash: looks at the wreck from a safe place, drifting slowly around it.</summary>
@@ -58,7 +64,7 @@ public sealed class FlightCamera
         Impulse = Math.Max(0, Impulse - dt * 1.2);
         Camera.Fov = fov = ChaseFov;
         Camera.LookAtFromPosition(at, wreck + Vector3.Up * 6, Vector3.Up);
-        Camera.Position += Camera.Basis * Shake(after + 3, 0, 1000, Impulse) * 0.6f;
+        Camera.Position += Camera.Basis * Shake(after + 3, null, 1000, Impulse) * 0.6f;
     }
 
     /// <param name="jet">The jet's pose on screen.</param>
@@ -73,14 +79,16 @@ public sealed class FlightCamera
     {
         Quaternion turn = jet.Basis.GetRotationQuaternion();
         Impulse = Math.Max(0, Impulse - dt * 1.5);
-        Vector3 shake = Shake(time, t.Speed, agl, Impulse);
+        Vector3 shake = Shake(time, t, agl, Impulse);
+        // Falls back a little as the jet gets faster, as if it were hard to keep up.
+        behind += ((float)Math.Clamp(t.Speed / 30, 0, 13) - behind) * (float)MathUtil.DampFactor(1.2, dt);
         if (View == View.Chase)
         {
             smooth = smooth.Slerp(turn, (float)MathUtil.DampFactor(7, dt)).Normalized();
             // Looking around swings the camera around the jet.
             Quaternion around = smooth * new Quaternion(Vector3.Up, look.X) * new Quaternion(Vector3.Right, look.Y * 0.6f);
             Vector3 wanted = jet.Origin + around * Offset;
-            position = position.Lerp(wanted, (float)MathUtil.DampFactor(25, dt));
+            position = wanted;
             position.Y = Math.Max(position.Y, (float)surface(position.X, position.Z) + 2);
             float ahead = Distance * Mathf.Tan(Mathf.DegToRad(LookDown)) * 4 * Math.Max(0, 1 - Math.Abs(look.X));
             Vector3 target = jet.Origin + smooth * new Vector3(0, 0, -ahead);
@@ -99,18 +107,22 @@ public sealed class FlightCamera
             Cabin = new Transform3D(new Basis(turn), jet.Origin + turn * eye);
             Camera.Transform = new Transform3D(new Basis(turn * head), Cabin * Head.Origin);
         }
-        float fast = (float)MathUtil.Clamp((t.Speed - 100) / 150, 0, 1);
+        float fast = (float)MathUtil.Clamp((t.Speed - 120) / 330, 0, 1);
         float wide = View == View.Chase ? ChaseFov + SpeedFov * fast : CockpitFov + SpeedFov * 0.4f * fast;
         fov += (wide - fov) * (float)MathUtil.DampFactor(3, dt);
         Camera.Fov = fov;
     }
 
-    /// <summary>Shaking from speed, from flying very low, and from hits.</summary>
-    private static Vector3 Shake(double time, double speed, double agl, double impulse)
+    /// <summary>
+    /// Shaking from the air and from hits. It is strongest right below the speed of sound, where shock
+    /// waves dance over the wings, and nearly gone beyond it.
+    /// </summary>
+    private static Vector3 Shake(double time, FlightTelemetry? t, double agl, double impulse)
     {
-        double s = MathUtil.Clamp((speed - 150) / 70, 0, 1), low = MathUtil.Clamp(1 - Math.Max(agl, 0) / 30, 0, 1);
-        double amp = 0.18 * s * Math.Sqrt(s) + 0.1 * low * low * MathUtil.Clamp((speed - 60) / 100, 0, 1) + impulse * 0.6;
-        double Wobble(double t, double seed) => Math.Sin(t * 13.1 + seed) * 0.5 + Math.Sin(t * 23.7 + seed * 2.3) * 0.3 + Math.Sin(t * 41.3 + seed * 4.1) * 0.2;
+        double speed = t?.Speed ?? 0, mach = t?.Mach ?? 0, low = MathUtil.Clamp(1 - Math.Max(agl, 0) / 40, 0, 1);
+        double barrier = MathUtil.Smoothstep(0.88, 0.99, mach) * (1 - MathUtil.Smoothstep(1.0, 1.06, mach)), strain = MathUtil.Smoothstep(5, 9, t?.GLoad ?? 1);
+        double amp = 0.17 * barrier + 0.05 * MathUtil.Clamp(speed / 450, 0, 1) + 0.10 * low * low * MathUtil.Clamp((speed - 80) / 160, 0, 1) + 0.05 * strain + impulse * 0.6;
+        double Wobble(double a, double seed) => Math.Sin(a * 13.1 + seed) * 0.5 + Math.Sin(a * 23.7 + seed * 2.3) * 0.3 + Math.Sin(a * 41.3 + seed * 4.1) * 0.2;
         return new Vector3((float)(Wobble(time, 0) * amp), (float)(Wobble(time * 1.13, 1.7) * amp), (float)(Wobble(time * 0.87, 3.9) * amp * 0.4));
     }
 }

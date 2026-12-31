@@ -18,6 +18,9 @@ public sealed partial class HangarView : SubViewportContainer
     private readonly Node3D hall = new();
     private readonly Camera3D camera;
     private JetModel? jet, mirrored;
+    private readonly Node3D ladder = new();
+    /// <summary>Big jets are seen with a wider lens, because the walls leave no room to step back.</summary>
+    private float lens = 1;
     private Aircraft? pose;
     private float yaw = 0.75f, pitch = 0.16f, distance = 25.5f, idle = 10;
 
@@ -38,6 +41,7 @@ public sealed partial class HangarView : SubViewportContainer
         hall.Rotation = new Vector3(0, Mathf.Atan2(-s.X, -s.Z) + 0.42f, 0);
         port.AddChild(hall);
         air.Indoors(new Vector3(0.40f, 0.39f, 0.37f), -hall.Basis.Z, 1.25f);
+        hall.AddChild(ladder);
         hall.AddChild(camera = new Camera3D { Fov = 34, Near = 0.3f, Far = 24000, Current = true });
         Build();
     }
@@ -55,7 +59,7 @@ public sealed partial class HangarView : SubViewportContainer
             JetModel m = JetBuilder.Build(def, look, air);
             var stand = new Node3D { Scale = new Vector3(1, below ? -1 : 1, 1) };
             stand.AddChild(m.Root);
-            m.Root.Position = new Vector3(0, (float)Aircraft.GearHeight, 0.8f);
+            m.Root.Position = new Vector3(0, (float)pose.GearHeight, 0.8f);
             m.Root.TreeExited += stand.QueueFree;
             hall.AddChild(stand);
             m.Pose(pose, 1);
@@ -66,6 +70,11 @@ public sealed partial class HangarView : SubViewportContainer
             }
             else jet = m;
         }
+        lens = Mathf.Clamp(Mathf.Max(jet!.Size.Z, jet.Size.X * 1.15f) / 16.5f, 0.9f, 1.95f);
+        CanopyShape c = JetDesign.Get(id).Canopy;
+        float sill = (float)(pose.GearHeight + c.Y);
+        ladder.Position = new Vector3(0, 0, 0.8f + (float)JetDesign.Get(id).Z(c.Peak) + 0.5f);
+        ladder.Scale = new Vector3(1, sill / 2.65f, 1);
     }
 
     private static void NoShadow(Node n)
@@ -112,7 +121,8 @@ public sealed partial class HangarView : SubViewportContainer
         at.X = Mathf.Clamp(at.X, -HalfWidth + 1, HalfWidth - 1);
         at.Z = Mathf.Min(at.Z, HalfDepth - 1);
         // The jet stands in the free part of the screen, beside the list.
-        camera.HOffset = -0.175f * at.DistanceTo(target);
+        camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(17)) * lens));
+        camera.HOffset = -0.175f * lens * at.DistanceTo(target);
         camera.LookAtFromPosition(hall.ToGlobal(at), hall.ToGlobal(target), Vector3.Up);
     }
 
@@ -193,6 +203,9 @@ public sealed partial class HangarView : SubViewportContainer
         // Sliding doors, pushed aside.
         foreach (int s in new[] { -1, 1 }) for (int i = 0; i < 2; i++) Block(w, new Vector3(s * (HalfWidth - 1.6f + i * 0.4f), Wall / 2, -HalfDepth - 0.3f - i * 0.3f), new Vector3(3.2f, Wall, 0.22f), new Color(0.16f, 0.18f, 0.20f));
         Things(w);
+        var steps = new MeshWriter();
+        Ladder(steps);
+        ladder.AddChild(new MeshInstance3D { Mesh = steps.Build(Surface(false)), CastShadow = GeometryInstance3D.ShadowCastingSetting.DoubleSided });
         hall.AddChild(new MeshInstance3D { Mesh = w.Build(Surface(false)), CastShadow = GeometryInstance3D.ShadowCastingSetting.DoubleSided });
 
         // The apron and the grass outside.
@@ -204,7 +217,7 @@ public sealed partial class HangarView : SubViewportContainer
         Badge();
     }
 
-    /// <summary>Tool cabinets, boxes, barrels, a boarding ladder and a work stand.</summary>
+    /// <summary>Tool cabinets, boxes and barrels.</summary>
     private static void Things(MeshWriter w)
     {
         Color red = new(0.38f, 0.025f, 0.018f), dark = Grey(0.045f), wood = new(0.26f, 0.17f, 0.085f), green = new(0.075f, 0.10f, 0.05f), yellow = new(0.60f, 0.38f, 0.03f);
@@ -235,8 +248,13 @@ public sealed partial class HangarView : SubViewportContainer
                 w.Triangle(p + up, q + up, at + up, c * 0.8f, at);
             }
         }
-        // Boarding ladder on wheels beside the cockpit.
-        Vector3 foot = new(-6.4f, 0.1f, -4.9f), top = new(-4.2f, 2.9f, -4.9f);
+    }
+
+    /// <summary>A boarding ladder on wheels beside the cockpit.</summary>
+    private static void Ladder(MeshWriter w)
+    {
+        Color yellow = new(0.60f, 0.38f, 0.03f);
+        Vector3 foot = new(-4.6f, 0.1f, 0), top = new(-2.3f, 2.9f, 0);
         foreach (float s in new[] { -0.38f, 0.38f })
         {
             w.Beam(foot + new Vector3(0, 0, s), top + new Vector3(0, 0, s), 0.09f, yellow);

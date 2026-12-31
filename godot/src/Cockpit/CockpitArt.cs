@@ -73,7 +73,7 @@ public sealed partial class CockpitArt
     }
 
     /// <summary>A round gauge's face: numbers from `from` to `to` over 300 degrees.</summary>
-    public void Dial(Plate p, float x, float y, float r, string name, string unit, int numbers, int step, float redFrom = 2)
+    public void Dial(Plate p, float x, float y, float r, string name, string unit, int numbers, float step, float redFrom = 2)
     {
         marks.Add(c =>
         {
@@ -87,7 +87,7 @@ public sealed partial class CockpitArt
                 bool big = i % 5 == 0;
                 Vector2 dir = new(Mathf.Sin(a), -Mathf.Cos(a));
                 c.DrawLine(at + dir * r * s * (big ? 0.80f : 0.87f), at + dir * r * s * 0.95f, f >= redFrom ? Red : White, s * (big ? 0.0011f : 0.0006f), true);
-                if (big) Ink.Text(c, at + dir * r * s * 0.63f, (i / 5 * step).ToString(), (int)(r * s * 0.24f), White);
+                if (big) Ink.Text(c, at + dir * r * s * 0.63f, (i / 5 * step).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), (int)(r * s * 0.24f), White);
             }
             Ink.Text(c, at + new Vector2(0, r * s * -0.27f), name, (int)(r * s * 0.17f), White);
             Ink.Text(c, at + new Vector2(0, r * s * 0.34f), unit, (int)(r * s * 0.14f), White);

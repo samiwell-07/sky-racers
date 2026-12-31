@@ -347,19 +347,21 @@ public sealed partial class Menus : Control
     /// <summary>How the jet flies compared with the others.</summary>
     private sealed partial class Bars : Control
     {
-        private readonly (string Name, float Value)[] bars;
+        private readonly (string Name, string Text, float Value)[] bars;
 
         public Bars(JetDefinition jet)
         {
-            FlightConfig c = jet.Flight, n = FlightConfig.Default;
-            double roll = c.MaxRollRate / n.MaxRollRate, pitch = c.MaxPitchRate / n.MaxPitchRate, answer = c.RateResponse / n.RateResponse;
-            float Bar(double ratio) => (float)Math.Clamp(0.5 + Math.Log2(ratio) * 0.9, 0.05, 0.97);
+            Airframe a = jet.Flight.Real!;
+            double Climb(Airframe f) => f.ClimbRate > 0 ? f.ClimbRate : Enumerable.Range(20, 79).Max(m => f.SpareClimb(0, m / 100.0));
+            float Share(Func<JetDefinition, double> of) => (float)(of(jet) / JetCatalog.All.Max(of));
             bars = new[]
             {
-                ("Top speed", Bar(Math.Sqrt(c.MaxThrust / c.DragCoefficient / (n.MaxThrust / n.DragCoefficient)))),
-                ("Acceleration", Bar(c.MaxThrust / n.MaxThrust * Math.Pow(c.ThrottleRate / n.ThrottleRate, 0.15))),
-                ("Turning", Bar(Math.Cbrt(roll * pitch * answer))),
-                ("Stability", Bar(c.DirectionalStability / n.DirectionalStability / Math.Sqrt(roll * pitch))),
+                ("Top speed", $"Mach {a.HighMach:0.00}", Share(j => j.Flight.Real!.HighMach)),
+                ("Low down", $"{a.LowMach * 1225:0} km/h", Share(j => j.Flight.Real!.LowMach)),
+                ("Climb", $"{Climb(a):0} m/s", Share(j => Climb(j.Flight.Real!))),
+                ("Turn limit", $"{jet.Flight.MaxG:0.#} G", Share(j => j.Flight.MaxG)),
+                ("Roll", $"{jet.Flight.MaxRollRate * MathUtil.Rad2Deg:0}°/s", Share(j => j.Flight.MaxRollRate)),
+                ("Thrust / weight", $"{a.WetThrust / a.Mass / 9.81:0.00}", Share(j => j.Flight.Real!.WetThrust / j.Flight.Real!.Mass)),
             };
             CustomMinimumSize = new Vector2(0, bars.Length * 32);
             MouseFilter = MouseFilterEnum.Ignore;
@@ -369,10 +371,11 @@ public sealed partial class Menus : Control
         {
             for (int i = 0; i < bars.Length; i++)
             {
-                float y = i * 32 + 16, x = 190, w = Size.X - x - 16;
+                float y = i * 32 + 16, x = 170, w = Size.X - x - 130;
                 Ui.Write(this, Ink.Font, 16, y, bars[i].Name, 19, Ui.Soft);
                 DrawRect(new Rect2(x, y - 3, w, 6), new Color(1, 1, 1, 0.13f));
                 DrawRect(new Rect2(x, y - 3, w * bars[i].Value, 6), Ui.Accent);
+                Ui.Write(this, Ui.Bold, Size.X - 14, y, bars[i].Text, 19, Ui.Text, HorizontalAlignment.Right);
             }
         }
     }

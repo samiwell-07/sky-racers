@@ -21,7 +21,7 @@ public sealed partial class Game : Node3D
     private readonly FlightData data = new();
     private readonly ImpactTracker impacts = new();
     private readonly GTolerance pilot = new();
-    private readonly Vec3[] points = new Vec3[Aircraft.CollisionPoints.Length];
+    private readonly Vec3[] points = new Vec3[Aircraft.PointCount];
     private Menus menus = null!;
     private FlightHud hud = null!;
     private HangarView? hangar;
@@ -136,6 +136,7 @@ public sealed partial class Game : Node3D
         jet = new Aircraft(def);
         jetView = new JetView(def, settings.Look, world.Air);
         scene!.AddChild(jetView);
+        view.JetLength = jetView.Model.Size.Z;
     }
 
     private void ApplySettings()
@@ -275,7 +276,7 @@ public sealed partial class Game : Node3D
     private void Spawn()
     {
         var (x, y, z, yaw, ground) = StartPlace();
-        jet.Reset(new Vec3(x, y, z), new Quat().SetFromEulerYXZ(0, yaw, 0), ground ? 0 : Number("speed", SpawnConfig.Speed), ground ? 0 : 0.6, ground);
+        jet.Reset(new Vec3(x, y, z), new Quat().SetFromEulerYXZ(0, yaw, 0), ground ? 0 : Number("speed", StartSpeed), ground ? 0 : 0.6, ground);
         wheels.Reset(ground, yaw);
         impacts.Reset();
         pilot.Reset();
@@ -289,13 +290,16 @@ public sealed partial class Game : Node3D
         post.Cut();
     }
 
+    /// <summary>Fast enough for this jet to turn hard right away.</summary>
+    private double StartSpeed => jet.Definition.Flight.Real is { } real ? Math.Clamp(real.CornerSpeed(jet.Definition.Flight.MaxG) * 1.05, 120, 220) : SpawnConfig.Speed;
+
     private (double X, double Y, double Z, double Yaw, bool Ground) StartPlace()
     {
         IWorld w = world.World;
         if (settings.StartOnRunway && !development)
         {
             RunwayRect r = w.Airfield;
-            return (r.X, r.Height + Aircraft.GearHeight, r.Z + r.HalfLength - 80, 0, true);
+            return (r.X, r.Height + jet.GearHeight, r.Z + r.HalfLength - 80, 0, true);
         }
         SpawnPoint s = w.AirSpawn;
         return DevelopmentPlace((s.X, world.Ground.GetSurfaceHeight(s.X, s.Z) + SpawnConfig.HeightAboveGround, s.Z, s.Heading, false));
@@ -359,6 +363,8 @@ public sealed partial class Game : Node3D
         }
         switch (phase)
         {
+            case Phase.Loading when whenReady is null && scene is null:
+                break;
             case Phase.Loading:
                 Loading(dt);
                 break;
@@ -423,7 +429,7 @@ public sealed partial class Game : Node3D
         double agl = world.Collision.AltitudeAboveGround(jet.Position);
         jetView.Refresh(jet, Engine.GetPhysicsInterpolationFraction(), view.Camera.GlobalPosition, dt);
         CanopyShape canopy = JetDesign.Get(jet.Definition.Id).Canopy;
-        var eye = new Vector3(0, (float)(canopy.Y + canopy.Height * 0.55), (float)canopy.Z);
+        var eye = new Vector3(0, (float)(canopy.Y + canopy.H * 0.62), (float)JetDesign.Get(jet.Definition.Id).Z(canopy.Peak));
         view.Refresh(jetView.Model.Root.GlobalTransform, eye, t, scriptedLook ?? controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
         if (respawn > 0) view.Watch(wreckAt, wreckCourse, ImpactTracker.RespawnDelay - respawn, world.Ground.GetSurfaceHeight, dt);
         crash.Refresh(dt);
@@ -492,7 +498,7 @@ public sealed partial class Game : Node3D
         double turn = 0.9 + Math.Sin(time * 0.055) * 1.5, lift = 0.16 + Math.Sin(time * 0.043 + 1) * 0.12;
         Transform3D pose = jetView.Model.Root.GlobalTransform;
         var level = new Basis(Vector3.Up, (float)(a - Math.PI / 2));
-        Vector3 offset = level * new Vector3((float)(Math.Sin(turn) * Math.Cos(lift)), (float)Math.Sin(lift), (float)(Math.Cos(turn) * Math.Cos(lift))) * 26;
+        Vector3 offset = level * new Vector3((float)(Math.Sin(turn) * Math.Cos(lift)), (float)Math.Sin(lift), (float)(Math.Cos(turn) * Math.Cos(lift))) * (10 + jetView.Model.Size.Z * 0.88f);
         view.Camera.Fov = 42;
         view.Camera.HOffset = -5.2f;
         view.Camera.LookAtFromPosition(pose.Origin + offset, pose.Origin + Vector3.Up * 0.6f, Vector3.Up);

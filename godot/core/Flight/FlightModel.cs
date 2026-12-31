@@ -34,6 +34,14 @@ public sealed record FlightConfig
     public bool AlphaLimiter { get; init; } = true;
     public double MaxG { get; init; } = 9;
     public double StallWarningSpeed { get; init; } = 75;
+    /// <summary>Largest pull the other way.</summary>
+    public double MinG { get; init; } = -3;
+
+    /// <summary>
+    /// A real aircraft: it then decides about thrust, lift and drag, and speeds in this file count as
+    /// indicated ones, which grow smaller in thin air. Null flies exactly like the web version.
+    /// </summary>
+    public Airframe? Real { get; init; }
 
     public static readonly FlightConfig Default = new();
 }
@@ -56,7 +64,7 @@ public sealed class FlightState
 
 public sealed class FlightTelemetry
 {
-    public double Speed, Aoa, Sideslip, GLoad = 1;
+    public double Speed, Aoa, Sideslip, GLoad = 1, Mach;
     public bool Stalled, StallWarning, Afterburner;
 }
 
@@ -64,6 +72,8 @@ public sealed class FlightTelemetry
 public sealed class FlightModifiers
 {
     public double Thrust = 1, Lift = 1, Drag = 1, Roll = 1, Pitch = 1;
+    /// <summary>0..1, only for real aircraft.</summary>
+    public double Flaps;
 }
 
 /// <summary>
@@ -139,22 +149,38 @@ public sealed class FlightModel
         // Parked in a crosswind the airflow is sideways; that must not read as a stall.
         bool flowing = speed > MinAeroSpeed;
         double aoa = flowing ? Math.Atan2(-vU, vF) : 0, sideslip = flowing ? Math.Atan2(vR, vF) : 0;
-        bool stalled = Math.Abs(aoa) > c.StallAngle;
-        double moment = Clamp(speed / c.FullControlSpeed, 0, 1);
+        bool stalled = Math.Abs(aoa) > (c.Real?.StallAngle ?? c.StallAngle);
+        Air sky = c.Real is null ? default : Air.At(s.Position.Y);
+        double indicated = c.Real is null ? speed : speed * Math.Sqrt(sky.Density / Air.SeaDensity), mach = c.Real is null ? 0 : speed / sky.SoundSpeed;
+        double moment = Clamp(indicated / c.FullControlSpeed, 0, 1), limit = double.NaN, lowest = 0, path = 0;
 
-        accel.Set(0, -c.Gravity, 0).AddScaledVector(fwd, s.Throttle * c.MaxThrust * m.Thrust);
-        double cl = Lift(aoa, c);
+        double thrust = c.Real is { } engine ? engine.Thrust(s.Throttle, c.AfterburnerThreshold, sky, mach) / engine.Mass : s.Throttle * c.MaxThrust;
+        accel.Set(0, -c.Gravity, 0).AddScaledVector(fwd, thrust * m.Thrust);
+        double cl = c.Real is null ? Lift(aoa, c) : c.Real.Lift(aoa, mach, m.Flaps);
         if (speed > 1)
         {
             vDir.Copy(air).DivideScalar(speed);
             // Lift is perpendicular to the flight path, in the plane of the jet's up axis.
             liftDir.Copy(up).AddScaledVector(vDir, -up.Dot(vDir));
-            if (liftDir.LengthSq() > 1e-8)
+            if (c.Real is { } real)
+            {
+                // Air pressure on the wings, as acceleration.
+                double q = 0.5 * sky.Density * speed * speed * real.WingArea / real.Mass, lift = Clamp(q * m.Lift * cl, c.MinG * c.Gravity * 1.15, c.MaxG * c.Gravity * 1.05);
+                if (liftDir.LengthSq() > 1e-8) accel.AddScaledVector(liftDir.Normalize(), lift);
+                double broadside = 1.3 * Math.Max(0, Math.Abs(Math.Sin(aoa)) - Math.Sin(real.StallAngle));
+                accel.AddScaledVector(vDir, -q * (real.ZeroLiftDrag(mach) * m.Drag + real.LiftDrag(lift / q, mach) + broadside));
+                // The angles at which the wings pull as hard as the jet may, and how fast the flight path turns now.
+                double slope = real.LiftSlope / (1 + 0.55 * Math.Max(0, mach - 1)), zero = Airframe.Camber + 0.35 * m.Flaps;
+                limit = Math.Min(real.StallAngle * 0.95, (c.MaxG * c.Gravity / (q * m.Lift) - zero) / slope);
+                lowest = Math.Max(-real.StallAngle * 0.6, (c.MinG * c.Gravity / (q * m.Lift) - zero) / slope);
+                path = (lift - up.Y * c.Gravity) / Math.Max(speed, 25);
+            }
+            else if (liftDir.LengthSq() > 1e-8)
             {
                 double max = c.MaxG * c.Gravity;
                 accel.AddScaledVector(liftDir.Normalize(), Clamp(c.LiftCoefficient * m.Lift * speed * speed * cl, -max, max));
             }
-            accel.AddScaledVector(vDir, -((c.DragCoefficient * m.Drag + c.InducedDrag * cl * cl) * speed * speed));
+            if (c.Real is null) accel.AddScaledVector(vDir, -((c.DragCoefficient * m.Drag + c.InducedDrag * cl * cl) * speed * speed));
             accel.AddScaledVector(right, -vR * c.SideForce);
         }
         accel.Add(Gust);
@@ -163,20 +189,25 @@ public sealed class FlightModel
         s.Velocity.AddScaledVector(accel, dt);
         s.Position.AddScaledVector(s.Velocity, dt);
 
-        double authority = Clamp((speed - c.MinControlSpeed) / Math.Max(1, c.FullControlSpeed - c.MinControlSpeed), c.MinControlAuthority, 1);
+        double authority = Clamp((indicated - c.MinControlSpeed) / Math.Max(1, c.FullControlSpeed - c.MinControlSpeed), c.MinControlAuthority, 1);
         double response = DampFactor(c.RateResponse, dt);
         s.PitchRate += (Clamp(controls.Pitch, -1, 1) * c.MaxPitchRate * m.Pitch * authority - s.PitchRate) * response;
-        s.PitchRate = LimitPitchRate(s.PitchRate, aoa, c);
+        if (double.IsNaN(limit)) s.PitchRate = LimitPitchRate(s.PitchRate, aoa, c);
+        // Fly by wire: the nose turns no faster than the wings can follow without breaking the G limit.
+        else if (!stalled) s.PitchRate = Clamp(s.PitchRate, Math.Min(0, path + 6 * (lowest - aoa)), Math.Max(0, path + 6 * (limit - aoa)));
         s.RollRate += (Clamp(controls.Roll, -1, 1) * c.MaxRollRate * m.Roll * authority - s.RollRate) * response;
 
         double pitchRate = s.PitchRate + TurbulencePitch;
         // Stalled: the nose is pushed back toward the flight path.
-        if (stalled) pitchRate -= Sign(aoa) * (Math.Abs(aoa) - c.StallAngle + 0.05) * c.StallPitchDown * Math.Max(moment, 0.3);
+        if (stalled) pitchRate -= Sign(aoa) * (Math.Abs(aoa) - (c.Real?.StallAngle ?? c.StallAngle) + 0.05) * c.StallPitchDown * Math.Max(moment, 0.3);
         omega.Set(pitchRate, -sideslip * c.DirectionalStability * moment, -(s.RollRate + TurbulenceRoll));
         double angle = omega.Length() * dt;
         if (angle > 1e-9) s.Orientation.Multiply(dq.SetFromAxisAngle(omega.Normalize(), angle)).Normalize();
 
         UpdateTelemetry(aoa, gLoad, stalled, sideslip);
+        if (c.Real is null) return;
+        Telemetry.Mach = mach;
+        Telemetry.StallWarning = stalled || Math.Abs(aoa) > c.Real.StallAngle * 0.97 || indicated < c.StallWarningSpeed;
     }
 
     private void UpdateTelemetry(double aoa, double gLoad, bool stalled, double sideslip)
@@ -188,6 +219,6 @@ public sealed class FlightModel
         t.GLoad = gLoad;
         t.Stalled = stalled;
         t.StallWarning = stalled || Math.Abs(aoa) > Config.StallAngle * 0.96 || t.Speed < Config.StallWarningSpeed;
-        t.Afterburner = State.Throttle >= Config.AfterburnerThreshold;
+        t.Afterburner = State.Throttle >= Config.AfterburnerThreshold && Config.Real is not { HasBurner: false };
     }
 }

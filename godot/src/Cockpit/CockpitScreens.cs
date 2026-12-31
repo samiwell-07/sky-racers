@@ -329,10 +329,11 @@ public sealed partial class HeadUpPicture : SubViewport
             Text(168, 350, "KM/H", 18, HorizontalAlignment.Left);
             Text(608, 350, "M", 18, HorizontalAlignment.Right);
             Text(608, 422, $"R {d.Agl:0}", 24, HorizontalAlignment.Right);
-            Text(168, 422, $"G {d.G:0.0}", 24, HorizontalAlignment.Left);
-            Text(168, 450, $"α {d.Aoa:0.0}", 24, HorizontalAlignment.Left);
-            if (d.Gear > 0.5) Text(168, 478, "GEAR", 24, HorizontalAlignment.Left);
-            if (d.Airbrake) Text(168, 506, "BRAKE", 24, HorizontalAlignment.Left);
+            Text(168, 422, $"M {d.Mach:0.00}", 24, HorizontalAlignment.Left);
+            Text(168, 450, $"G {d.G:0.0}", 24, HorizontalAlignment.Left);
+            Text(168, 478, $"α {d.Aoa:0.0}", 24, HorizontalAlignment.Left);
+            if (d.Gear > 0.5) Text(168, 506, "GEAR", 24, HorizontalAlignment.Left);
+            if (d.Airbrake) Text(168, 534, "BRAKE", 24, HorizontalAlignment.Left);
             Text(608, 450, $"{d.Throttle * 100:0}%{(d.Afterburner ? " AB" : "")}", 24, HorizontalAlignment.Right);
 
             // Heading tape along the top.

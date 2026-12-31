@@ -143,14 +143,14 @@ public sealed class GroundHandling
     public GroundEvent Update(Aircraft jet, double dt)
     {
         FlightState s = jet.Flight.State;
-        if (jet.GearDeploy <= 0.98 || !IsOverRunway(s.Position) || s.Position.Y - Aircraft.GearHeight > runway.Height + 0.05)
+        if (jet.GearDeploy <= 0.98 || !IsOverRunway(s.Position) || s.Position.Y - jet.GearHeight > runway.Height + 0.05)
         {
             Reset(false);
             return GroundEvent.None;
         }
         GroundEvent result = Grounded ? GroundEvent.Rolling : s.Velocity.Y < -7 ? GroundEvent.HardLanding : GroundEvent.Touchdown;
         Grounded = true;
-        s.Position.Y = runway.Height + Aircraft.GearHeight;
+        s.Position.Y = runway.Height + jet.GearHeight;
         if (s.Velocity.Y < 0) s.Velocity.Y = 0;
 
         var (pitch, currentYaw, bank) = s.Orientation.ToEulerYXZ();

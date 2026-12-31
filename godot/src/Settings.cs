@@ -15,7 +15,7 @@ public enum GloveColor { Olive, Sand, Black, Navy, Orange }
 public sealed class Settings
 {
     public string PlayerName { get; set; } = "Pilot";
-    public string JetId { get; set; } = "falcon";
+    public string JetId { get; set; } = "f16";
     public Dictionary<string, JetLook> Looks { get; set; } = new();
 
     public GloveColor Gloves { get; set; }
@@ -86,13 +86,21 @@ public sealed class Settings
     {
         try
         {
-            if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings();
+            if (File.Exists(FilePath)) return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings()).Renewed();
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
             GD.PushWarning($"Settings could not be read, using defaults: {e.Message}");
         }
         return new Settings();
+    }
+
+    /// <summary>Jets of earlier versions got new names; their paint moves along.</summary>
+    private Settings Renewed()
+    {
+        JetId = JetCatalog.Get(JetId).Id;
+        foreach (string old in new List<string>(Looks.Keys)) if (JetCatalog.Current(old) != old && Looks.Remove(old, out JetLook? look)) Looks.TryAdd(JetCatalog.Current(old), look);
+        return this;
     }
 
     /// <summary>Applies and stores the settings; false if the file could not be written.</summary>

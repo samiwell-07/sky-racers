@@ -12,6 +12,7 @@ namespace SkyRacers;
 ///   --shot file.png [--after 0.4,1.2]   fly, save pictures at these seconds, quit
 ///   --bench [file.csv]                  fly the same five flights as always, save their frame times, quit
 ///   --bench --ab                        for each flight, what every part of the picture costs, quit
+///   --models file.png [--only f16,f15]  draw the jets from five sides, quit
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --wind, --blur, --quality, --smooth fps   set the scene
@@ -29,6 +30,8 @@ public sealed partial class Game
     private FlightControls? scripted;
     private Vector2? scriptedLook;
     private Profiler? profiler;
+    private ModelSheet? models;
+    private string modelsPath = "";
     private double flown, frames, busy, slowest;
     private int settled, taken;
 
@@ -51,6 +54,13 @@ public sealed partial class Game
     {
         if (!development) return false;
         settings.Stored = false;
+        if (options.TryGetValue("models", out string? sheet))
+        {
+            string[] all = JetCatalog.All.Select(j => j.Id).ToArray();
+            AddChild(models = new ModelSheet(options.TryGetValue("only", out string? some) ? some.Split(";") : all));
+            modelsPath = sheet;
+            return true;
+        }
         settings.TimeOfDay = Number("hour", settings.TimeOfDay);
         settings.Clouds = Number("clouds", settings.Clouds);
         settings.BlurStrength = Number("blur", settings.BlurStrength);
@@ -90,7 +100,7 @@ public sealed partial class Game
         if (options.ContainsKey("runway"))
         {
             RunwayRect r = world.World.Airfield;
-            at = (r.X, r.Height + Aircraft.GearHeight, r.Z + r.HalfLength - 80, 0, true);
+            at = (r.X, r.Height + jet.GearHeight, r.Z + r.HalfLength - 80, 0, true);
         }
         at.Yaw += Number("yaw", 0) * MathUtil.Deg2Rad;
         return at;
@@ -101,6 +111,11 @@ public sealed partial class Game
 
     private void Develop(double dt)
     {
+        if (models is not null)
+        {
+            if (models.Save(modelsPath)) GetTree().Quit();
+            return;
+        }
         if (!development || phase == Phase.Loading) return;
         if (settled < 12 && flown == 0)
         {

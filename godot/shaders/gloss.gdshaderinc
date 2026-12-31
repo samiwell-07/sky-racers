@@ -43,7 +43,7 @@ vec3 soft_light(vec3 albedo, float metal, float rough, vec3 n, vec3 view, float 
 	vec3 f0 = mix(vec3(0.04), albedo, metal);
 	float nv = clamp(dot(n, view), 0.0, 1.0);
 	vec3 f = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-	vec3 diffuse = albedo * (1.0 - metal) * mix(sky_light * 0.32 + sun_light * max(sun_dir.y, 0.0) * 0.05 * sun_share, sky_light, 0.5 + 0.5 * n.y);
+	vec3 diffuse = albedo * (1.0 - metal) * mix(sky_light * 0.32 + sun_light * max(sun_dir.y, 0.0) * 0.10 * sun_share, sky_light, 0.5 + 0.5 * n.y);
 	return (diffuse + surroundings(reflect(-view, n), rough) * f * mix(1.0, 0.45, rough)) * open;
 }
 

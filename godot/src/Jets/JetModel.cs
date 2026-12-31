@@ -5,41 +5,62 @@ using SkyRacers.Core;
 
 namespace SkyRacers;
 
-/// <summary>The visible jet and its moving parts.</summary>
+/// <summary>An exhaust opening. FlatY squeezes it (1 = round); Burner tells whether it can have a flame.</summary>
+public readonly record struct JetNozzle(Vector3 At, float Radius, float FlatY, bool Burner);
+
+/// <summary>The visible jet and its moving parts. Parts a jet does not have are empty nodes.</summary>
 public sealed class JetModel
 {
     public readonly Node3D Root = new() { Name = "Jet" };
-    public Node3D StabilizerLeft = null!, StabilizerRight = null!, AileronLeft = null!, AileronRight = null!, FlapLeft = null!, FlapRight = null!, Airbrake = null!;
+    public Node3D StabilizerLeft = null!, StabilizerRight = null!, CanardLeft = null!, CanardRight = null!, AileronLeft = null!, AileronRight = null!, FlapLeft = null!, FlapRight = null!, Airbrake = null!;
+    /// <summary>Swinging wings, and how far they turn; null on most jets.</summary>
+    public Node3D? SwingLeft, SwingRight;
+    public float Swing;
     public readonly List<Node3D> Gear = new();
     public MeshInstance3D Canopy = null!;
     /// <summary>Pilot, seat and canopy frame: in the cockpit view the detailed cockpit takes their place.</summary>
     public MeshInstance3D Cabin = null!;
-    /// <summary>Center of each exhaust opening and its radius.</summary>
-    public readonly List<(Vector3 At, float Radius)> Nozzles = new();
+    /// <summary>Strips that glow at night.</summary>
+    public MeshInstance3D Strips = null!;
+    public readonly List<JetNozzle> Nozzles = new();
     public readonly List<Vector3> FinTips = new();
     /// <summary>Front edge of the wing near the body and at the tip, then its back edge at both (z).</summary>
     public Vector4 WingEdges;
+    public float WingHeight;
     /// <summary>Right wing tip; the left one is mirrored.</summary>
     public Vector3 WingTip;
+    /// <summary>Span and length in meters.</summary>
+    public Vector3 Size;
     public List<ShaderMaterial> Materials = new();
     public AirView Air = null!;
-    private float sunShare = 1;
+    private float sunShare = 1, pitch, roll, sweep;
     /// <summary>1 in the sun, 0 behind a mountain, with a smooth change.</summary>
     public float SunShare => sunShare;
 
     /// <summary>Moves the surfaces to match the flight.</summary>
     public void Pose(Aircraft jet, double dt)
     {
-        FlightState s = jet.Flight.State;
-        FlightConfig c = jet.Flight.Config;
-        float pitch = (float)(s.PitchRate / c.MaxPitchRate), roll = (float)(s.RollRate / c.MaxRollRate);
-        StabilizerRight.Rotation = new Vector3(-pitch * 0.3f - roll * 0.2f, 0, 0);
-        StabilizerLeft.Rotation = new Vector3(-pitch * 0.3f + roll * 0.2f, 0, 0);
-        AileronLeft.Rotation = new Vector3(roll * 0.35f, 0, 0);
-        AileronRight.Rotation = new Vector3(-roll * 0.35f, 0, 0);
-        float flaps = (float)jet.GearDeploy * 0.45f + Math.Max(0, pitch) * 0.1f;
+        float quick = (float)MathUtil.DampFactor(11, dt);
+        pitch += ((float)jet.Controls.Pitch - pitch) * quick;
+        roll += ((float)jet.Controls.Roll - roll) * quick;
+        StabilizerRight.Rotation = new Vector3(-pitch * 0.32f - roll * 0.18f, 0, 0);
+        StabilizerLeft.Rotation = new Vector3(-pitch * 0.32f + roll * 0.18f, 0, 0);
+        CanardLeft.Rotation = CanardRight.Rotation = new Vector3(pitch * 0.38f, 0, 0);
+        // Without a tailplane the wing's own surfaces lift the nose.
+        float elevon = StabilizerRight.GetChildCount() == 0 ? -pitch * 0.30f : 0;
+        AileronLeft.Rotation = new Vector3(roll * 0.36f + elevon, 0, 0);
+        AileronRight.Rotation = new Vector3(-roll * 0.36f + elevon, 0, 0);
+        float flaps = (float)jet.GearDeploy * 0.50f + Math.Max(0, pitch) * 0.08f + elevon;
         FlapLeft.Rotation = FlapRight.Rotation = new Vector3(flaps, 0, 0);
-        Airbrake.Rotation = new Vector3((float)-jet.AirbrakeDeploy * 0.9f, 0, 0);
+        Airbrake.Rotation = new Vector3((float)-jet.AirbrakeDeploy * 0.95f, 0, 0);
+        if (SwingLeft is not null && SwingRight is not null)
+        {
+            // The computer of the real one does the same: spread when slow, folded back near the speed of sound.
+            float wanted = (float)MathUtil.Smoothstep(0.42, 0.95, jet.Flight.Telemetry.Mach) * (1 - (float)jet.GearDeploy);
+            sweep = dt >= 1 ? wanted : Mathf.MoveToward(sweep, wanted, (float)dt * 0.22f);
+            SwingRight.Rotation = new Vector3(0, -sweep * Swing, 0);
+            SwingLeft.Rotation = new Vector3(0, sweep * Swing, 0);
+        }
         foreach (Node3D leg in Gear)
         {
             leg.Rotation = new Vector3((float)(1 - jet.GearDeploy) * Mathf.Pi / 2, 0, 0);

@@ -70,11 +70,11 @@ public sealed partial class JetAura : Node3D
     public void Refresh(Aircraft jet, float sun, double dt)
     {
         FlightTelemetry t = jet.Flight.Telemetry;
-        FlightConfig c = jet.Flight.Config;
-        // Air rushing over a hard-working wing cools until its water shows. In this game's scale the
-        // jets top out far below the real speed of sound, so the cone comes near each jet's own limit.
-        double top = Math.Sqrt(c.MaxThrust / c.DragCoefficient);
-        double pull = MathUtil.Smoothstep(4.2, 7.5, t.GLoad) * MathUtil.Smoothstep(90, 150, t.Speed), rush = MathUtil.Smoothstep(1.0, 1.09, t.Speed / top) * (1 - MathUtil.Smoothstep(1.2, 1.3, t.Speed / top));
+        // Air rushing over a hard-working wing cools until its water shows, and around the whole jet right at
+        // the speed of sound. Both need damp air, which lies low.
+        double damp = 1 - MathUtil.Smoothstep(4500, 8500, jet.Position.Y);
+        double pull = MathUtil.Smoothstep(4.2, 7.5, t.GLoad) * MathUtil.Smoothstep(90, 150, t.Speed), rush = MathUtil.Smoothstep(0.935, 0.985, t.Mach) * (1 - MathUtil.Smoothstep(1.02, 1.09, t.Mach)) * damp;
+        pull *= damp;
         float follow = (float)MathUtil.DampFactor(7, dt);
         wing += ((float)pull - wing) * follow;
         cone += ((float)rush - cone) * follow;
