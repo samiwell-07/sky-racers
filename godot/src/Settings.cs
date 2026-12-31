@@ -58,6 +58,8 @@ public sealed class Settings
     public string Seed { get; set; } = "";
     public double TimeOfDay { get; set; } = 17;
     public double Clouds { get; set; } = 0.45;
+    /// <summary>0 = dry, 1 = pouring, with lightning from about one half on.</summary>
+    public double Rain { get; set; }
     public double WindSpeed { get; set; } = 6;
     public double WindDirection { get; set; } = 90;
     public double Turbulence { get; set; } = 0.5;

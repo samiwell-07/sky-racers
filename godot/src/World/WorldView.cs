@@ -32,6 +32,7 @@ public sealed partial class WorldView : Node3D
         ground.SetShaderParameter("ground_detail", GD.Load<Texture>("res://assets/textures/ground_detail.webp"));
         ground.SetShaderParameter("noise_map", Noise.Texture);
         ground.SetShaderParameter("crown_map", Noise.Crowns);
+        Air.LitByLamp(ground);
         water = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
         water.SetShaderParameter("wave_map", Noise.Waves);
         var far = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/far.gdshader") };
@@ -43,6 +44,9 @@ public sealed partial class WorldView : Node3D
         AddChild(Trees);
         AddChild(runway = Runway());
     }
+
+    /// <summary>Rain makes ground and roads dark and shiny.</summary>
+    public void SetWet(float wet) => ground.SetShaderParameter("wet", wet);
 
     /// <summary>The water's material, for what happens on its surface.</summary>
     public ShaderMaterial Water => water;
@@ -154,6 +158,7 @@ public sealed partial class WorldView : Node3D
         for (double z = -half + 90; z < half - 80; z += 60) Stripe(0, z, 0.9, 32);
         var material = Air.Register(new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/solid.gdshader") });
         material.SetShaderParameter("photo_strength", 0f);
+        Air.LitByLamp(material);
         var node = new Node3D { Position = new Vector3((float)r.X, (float)r.Height + 0.06f, (float)r.Z) };
         node.AddChild(new MeshInstance3D { Mesh = w.Build(material), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         // Edge lights: white along the sides, green and red at the ends.

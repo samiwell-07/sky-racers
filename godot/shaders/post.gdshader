@@ -18,6 +18,8 @@ uniform float sharp_distance = 40.0;
 uniform float vignette = 0.32;
 uniform float blackout = 0.0;
 uniform float redout = 0.0;
+// Lightning: how brightly it lights up the clouds and the land.
+uniform float flash = 0.0;
 uniform float saturation = 1.1;
 // Sunbeams: strength, and the sun's place on the screen (z < 0 when it is behind).
 uniform float beams = 0.0;
@@ -118,7 +120,7 @@ void fragment() {
 		bool sky = textureLod(depth_map, uv, 0.0).r < 0.0000001;
 		float front = sky ? 1.0 : smoothstep(-250.0, 350.0, dist - far);
 		vec3 dir = normalize(world - CAMERA_POSITION_WORLD), at = CAMERA_POSITION_WORLD + dir * far;
-		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95;
+		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95 + vec3(0.55, 0.62, 0.85) * flash * (0.25 + cloud.g);
 		tone = mix(tone, haze_color(CAMERA_POSITION_WORLD, at), haze_amount(CAMERA_POSITION_WORLD, at));
 		color = mix(color, tone, cloud.a * front);
 	}
@@ -170,6 +172,7 @@ void fragment() {
 		}
 	}
 
+	color *= 1.0 + vec3(0.9, 1.0, 1.25) * flash * 0.9;
 	vec2 c = uv - 0.5;
 	color *= 1.0 - dot(c, c) * vignette * 1.6;
 	float grey = dot(color, vec3(0.25, 0.6, 0.15));

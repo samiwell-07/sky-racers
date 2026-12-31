@@ -30,6 +30,6 @@ void fragment() {
 		float grey = dot(photo, vec3(0.33));
 		albedo *= mix(vec3(1.0), mix(photo, vec3(grey), 0.6) * (photo_layer == 2 ? 1.0 : 3.6), photo_strength);
 	}
-	vec3 light = sky_light * (0.6 + 0.4 * world_normal.y) + sun_light * lit * (max(sun_dir.y, 0.0) * 0.07 + clamp(dot(world_normal, sun_dir), 0.0, 1.0));
+	vec3 light = sky_light * (0.6 + 0.4 * world_normal.y) + sun_light * lit * (max(sun_dir.y, 0.0) * 0.07 + clamp(dot(world_normal, sun_dir), 0.0, 1.0)) + landing_light(world_pos, world_normal);
 	ALBEDO = mix(albedo * light, haze_color(CAMERA_POSITION_WORLD, world_pos), haze_amount(CAMERA_POSITION_WORLD, world_pos));
 }

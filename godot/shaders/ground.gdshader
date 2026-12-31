@@ -10,6 +10,8 @@ uniform sampler2DArray ground_color : source_color, filter_linear_mipmap_anisotr
 uniform sampler2DArray ground_detail : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform float snow_line = 620.0;
+// Rain: how wet everything is.
+uniform float wet = 0.0;
 uniform float view_distance = 4400.0;
 #include "streets.gdshaderinc"
 
@@ -174,12 +176,25 @@ void fragment() {
 	// Sunlit ground lights up what is around it, also across a valley.
 	vec3 bounce = sun_light * (max(sun_dir.y, 0.0) * 0.09 * lit + 0.022);
 	vec3 light = sky_light * (0.55 + 0.45 * n.y) * open + bounce * (1.0 - n.y * 0.5) + sun_light * clamp(dot(n, sun_dir), 0.0, 1.0) * lit;
+	light += landing_light(world_pos, n);
 	vec3 glow = vec3(0.0);
 	vec4 town = city_ground(world_pos, dist, paved, glow);
 	albedo = mix(albedo, town.rgb, town.a);
 	// Streets between towers see little sky.
 	light = mix(light, light * vec3(0.80, 0.81, 0.84), town.a);
-	vec3 seen = albedo * mix(light, light * 0.5, woods * (1.0 - smoothstep(300.0, 900.0, dist))) + glow * town.a;
+	vec3 pools = vec3(0.0);
+	if (wet > 0.0) {
+		// Water fills the pores and makes the ground darker; where it is flat and hard it lies in puddles.
+		albedo *= mix(1.0, 0.62, wet * (1.0 - snow));
+		float hard = max(paved, town.a) * wet;
+		if (hard > 0.02 && dist < 6000.0) {
+			vec3 v = (CAMERA_POSITION_WORLD - world_pos) / dist, up = normalize(vec3(0.0, 1.0, 0.0) + (n - normalize(world_normal)) * 0.12);
+			float pool = 0.45 + 0.55 * smoothstep(0.42, 0.60, mid.a * 0.6 + big.g * 0.4), rim = 0.03 + 0.97 * pow(1.0 - clamp(dot(up, v), 0.0, 1.0), 5.0);
+			vec3 r = reflect(-v, up);
+			pools = (air_color(normalize(vec3(r.x, abs(r.y) + 0.02, r.z))) * rim + sun_light * lit * pow(max(dot(r, sun_dir), 0.0), 90.0) * 0.6) * hard * pool;
+		}
+	}
+	vec3 seen = albedo * mix(light, light * 0.5, woods * (1.0 - smoothstep(300.0, 900.0, dist))) + glow * town.a + pools;
 	// Beyond the last tree that is drawn, the forest is part of the ground.
 	float roof = smoothstep(0.12, 0.5, woods) * smoothstep(view_distance * 0.84, view_distance * 0.97, dist);
 	if (roof > 0.0) {

@@ -40,6 +40,7 @@ public sealed partial class Game : Node3D
     private SonicView sonic = null!;
     private JetShadow shadow = null!;
     private LifeView life = null!;
+    private StormView storm = null!;
     private CrashView crash = null!;
     private SoundView sound = null!;
     /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
@@ -127,6 +128,7 @@ public sealed partial class Game : Node3D
         scene.AddChild(stirred = new LowFlightView(world));
         scene.AddChild(sonic = new SonicView(world.Air));
         scene.AddChild(life = new LifeView(world));
+        scene.AddChild(storm = new StormView(world, post, view.Camera) { Thunder = (loud, pitch) => sound.Play("thunder", loud, pitch) });
         scene.AddChild(crash = new CrashView(world.Air, world.Ground.GetSurfaceHeight));
         cockpit = new CockpitView(world.Air, data) { Visible = false };
         scene.AddChild(cockpit);
@@ -163,8 +165,12 @@ public sealed partial class Game : Node3D
     {
         sound.SetVolumes(settings.MasterVolume, settings.EngineVolume, settings.EffectsVolume, settings.WarningsVolume);
         if (scene is null) return;
-        world.Air.SetTime(settings.TimeOfDay);
-        post.Cover = (float)settings.Clouds;
+        world.Air.SetTime(settings.TimeOfDay, 1, MathUtil.Smoothstep(0, 0.6, settings.Rain));
+        // Rain needs clouds to fall from.
+        post.Cover = (float)Math.Max(settings.Clouds, settings.Rain > 0 ? 0.70 + settings.Rain * 0.22 : 0);
+        storm.Amount = (float)settings.Rain;
+        cockpit.Rain = (float)settings.Rain;
+        world.SetWet((float)MathUtil.Smoothstep(0, 0.5, settings.Rain));
         post.MotionBlur = (float)settings.BlurStrength;
         post.Lens = settings.LensFlare ? 1 : 0;
         post.Beams = settings.Sunbeams && settings.Quality != Quality.Low ? 1 : 0;
@@ -447,7 +453,7 @@ public sealed partial class Game : Node3D
     {
         FlightTelemetry t = jet.Flight.Telemetry;
         scraping = Math.Max(0, scraping - dt);
-        return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0);
+        return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0, jet.Position.Y < 2100 ? settings.Rain : 0);
     }
 
     private void Loading(double dt)
@@ -521,6 +527,7 @@ public sealed partial class Game : Node3D
             long began1 = Clockwork.Start();
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
+            cockpit.BlowDrops(t.Speed, dt);
             Clockwork.Stop("cockpit", began1);
         }
         stirred.Refresh(respawn > 0 ? null : jet.Position, data.Heading, agl, t.Speed, t.Mach, wheels.Grounded, dt);
@@ -543,6 +550,9 @@ public sealed partial class Game : Node3D
         long began = Clockwork.Start();
         life.Refresh(view.Camera.GlobalPosition, respawn > 0 ? null : pose.Origin, dt);
         Clockwork.Stop("life", began);
+        float dim = Math.Max(world.Air.Night, (float)MathUtil.Smoothstep(1.2, 0.3, world.Air.SunLight.X + world.Air.SkyLight.X));
+        world.Air.SetLandingLight(pose * new Vector3(0, -1.1f, -(float)shape.Center * 0.45f), (pose.Basis * new Vector3(0, -0.10f, -1)).Normalized(), respawn <= 0 && jetView.LightsOn && jet.GearDeploy > 0.6 ? dim * 8f : 0);
+        storm.Refresh(view.Camera, respawn > 0 ? Vector3.Zero : ToGodot(jet.Flight.State.Velocity), dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 
@@ -607,6 +617,7 @@ public sealed partial class Game : Node3D
         post.SharpDistance = 60;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         life.Refresh(view.Camera.GlobalPosition, null, dt);
+        storm.Refresh(view.Camera, Vector3.Zero, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 }

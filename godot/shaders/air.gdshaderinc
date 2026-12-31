@@ -44,6 +44,21 @@ vec3 haze_color(vec3 eye, vec3 pos) {
 	return air_color(normalize(dir));
 }
 
+// The landing light of the jet: where it is and how strong, and where it points.
+uniform vec4 lamp_at = vec4(0.0);
+uniform vec3 lamp_dir = vec3(0.0, 0.0, -1.0);
+
+vec3 landing_light(vec3 pos, vec3 n) {
+	if (lamp_at.w <= 0.0) {
+		return vec3(0.0);
+	}
+	vec3 way = pos - lamp_at.xyz;
+	float d = length(way);
+	way /= d;
+	float beam = smoothstep(0.86, 0.985, dot(way, lamp_dir));
+	return vec3(1.0, 0.95, 0.85) * beam * beam * lamp_at.w * clamp(dot(n, -way) * 2.5 + 0.12, 0.0, 1.0) / (1.0 + d * d * 0.0006);
+}
+
 // Clouds: the same noise and formula as clouds.gdshader, so shadows lie under their clouds.
 uniform sampler2D cloud_map : filter_linear_mipmap, repeat_enable;
 uniform float cloud_cover = 0.0;

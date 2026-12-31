@@ -7,7 +7,7 @@ using SkyRacers.Core;
 namespace SkyRacers;
 
 /// <summary>What the ears of the pilot need to know about one frame.</summary>
-public readonly record struct Hearing(double Throttle, bool Afterburner, double Speed, double Mach, double Density, double G, double Aoa, double Airbrake, bool Inside, bool Rolling, bool Stall, bool PullUp, bool Scraping);
+public readonly record struct Hearing(double Throttle, bool Afterburner, double Speed, double Mach, double Density, double G, double Aoa, double Airbrake, bool Inside, bool Rolling, bool Stall, bool PullUp, bool Scraping, double Rain = 0);
 
 /// <summary>Plays everything you hear. The sounds are made in the background when the game starts.</summary>
 public sealed partial class SoundView : Node
@@ -177,6 +177,7 @@ public sealed partial class SoundView : Node
         double steep = MathUtil.Smoothstep(0.12, 0.35, Math.Abs(h.Aoa)), pull = MathUtil.Smoothstep(3, 8, Math.Abs(h.G)), barrier = MathUtil.Smoothstep(0.90, 0.99, h.Mach) * (1 - MathUtil.Smoothstep(1.0, 1.06, h.Mach));
         Loop("wind", Math.Min(0.75, 0.34 * low * low + 0.10 * pull * low + 0.22 * h.Airbrake * low), 0.62 + 0.62 * low);
         Loop("buffet", (Math.Max(steep * 0.8, pull * 0.45) + barrier * 0.7 + h.Airbrake * 0.35) * Math.Min(1, low * 1.6) * 0.55 + (h.Rolling ? Math.Min(0.28, h.Speed / 260) : 0), 0.85 + 0.3 * low);
+        Loop("rain", h.Rain * (0.10 + 0.24 * Math.Min(1, low)) * (0.55 + 0.45 * muffle), 0.8 + 0.35 * low);
         Loop("hum", on * muffle * 0.055);
         Loop("scrape", h.Scraping ? 0.6 : 0);
         Loop("stall", h.Stall && !h.PullUp ? 0.30 : 0);

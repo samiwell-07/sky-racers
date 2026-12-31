@@ -278,6 +278,7 @@ public sealed partial class Menus : Control
         list.AddChild(times);
         list.AddChild(Ui.Gap(4));
         list.AddChild(Row.Slider("Clouds", "How much of the sky is covered.", 0, 1, 0.05, () => settings.Clouds, Keep<double>(v => settings.Clouds = v), Ui.Percent));
+        list.AddChild(Row.Choice("Rain", "Dark clouds, rain and wet ground. A thunderstorm adds lightning.", new[] { (0.0, "Dry"), (0.35, "Light rain"), (0.7, "Rain"), (1.0, "Thunderstorm") }, () => settings.Rain, Keep<double>(v => settings.Rain = v)));
         list.AddChild(Heading("Wind"));
         list.AddChild(Row.Slider("Speed", "Strong wind pushes the jet sideways and raises waves.", 0, 25, 1, () => settings.WindSpeed, v => settings.WindSpeed = v, v => $"{v:0} m/s"));
         list.AddChild(Row.Slider("Direction", "Where the wind blows to: 0 is north, 90 is east.", 0, 355, 5, () => settings.WindDirection, v => settings.WindDirection = v, v => $"{v:0}°"));

@@ -156,6 +156,35 @@ public static class Synth
         }, 2);
     }
 
+    /// <summary>Drops on metal and glass.</summary>
+    public static float[] Rain()
+    {
+        var r = new Random01(103);
+        Filter hiss = Filter.Band(4300, 0.5), tap = Filter.Band(1500, 1.6);
+        double drop = 0;
+        return Loop(4, 0.6, _ =>
+        {
+            if (r.Value < 420.0 / Rate) drop += Math.Pow(r.Value, 2) * r.Noise * 5;
+            drop *= 0.93;
+            return hiss.Next(r.Noise) * 0.7 + tap.Next(drop) * 1.3;
+        });
+    }
+
+    /// <summary>A crack that rolls away between the clouds.</summary>
+    public static float[] ThunderRoll()
+    {
+        var r = new Random01(107);
+        Filter crack = Filter.Low(1300), roll = Filter.Low(130, 0.8), far = Filter.Band(280, 0.6);
+        (double At, double Size, double Long)[] peals = { (0, 1, 0.35), (0.35, 0.8, 0.6), (1.1, 0.65, 0.8), (2.0, 0.75, 0.9), (3.3, 0.4, 1.2), (4.6, 0.25, 1.4) };
+        return Once(7.5, 0.95, t =>
+        {
+            double size = 0;
+            foreach (var (at, big, last) in peals) if (t >= at) size += big * Math.Min(1, (t - at) * 14) * Math.Exp(-(t - at) / last);
+            double n = r.Noise;
+            return crack.Next(n) * Math.Exp(-t * 7) * 1.6 + (roll.Next(n) * 3.6 + far.Next(n) * 1.5) * size;
+        }, 2.2);
+    }
+
     /// <summary>Metal over ground.</summary>
     public static float[] Scrape()
     {
@@ -286,7 +315,7 @@ public static class Synth
     /// <summary>All sounds by name; true = plays in a loop.</summary>
     public static readonly IReadOnlyDictionary<string, (Func<float[]> Make, bool Loops)> All = new Dictionary<string, (Func<float[]>, bool)>
     {
-        ["turbine"] = (Turbine, true), ["roar"] = (Roar, true), ["burner"] = (Burner, true), ["wind"] = (Wind, true), ["buffet"] = (Buffet, true), ["scrape"] = (Scrape, true), ["hum"] = (Hum, true),
+        ["turbine"] = (Turbine, true), ["roar"] = (Roar, true), ["burner"] = (Burner, true), ["wind"] = (Wind, true), ["buffet"] = (Buffet, true), ["scrape"] = (Scrape, true), ["hum"] = (Hum, true), ["rain"] = (Rain, true), ["thunder"] = (ThunderRoll, false),
         ["stall"] = (Stall, true), ["pullup"] = (PullUp, true),
         ["boom"] = (Boom, false), ["ignite"] = (Ignite, false), ["explosion"] = (Explosion, false), ["splash"] = (Splash, false), ["hit"] = (Hit, false), ["gear"] = (Gear, false), ["tires"] = (Tires, false),
         ["tick"] = (Tick, false), ["choose"] = (Choose, false), ["click"] = (Click, false),

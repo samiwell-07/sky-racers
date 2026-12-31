@@ -102,6 +102,26 @@ public sealed partial class CockpitView : Node3D
         return node;
     }
 
+    private float rain;
+    private double blown;
+    /// <summary>Drops on the canopy: 0 = dry.</summary>
+    public float Rain
+    {
+        set
+        {
+            rain = value;
+            canopy.SetShaderParameter("rain", value);
+        }
+    }
+
+    /// <summary>Lets the wind push the drops back over the glass.</summary>
+    public void BlowDrops(double speed, double dt)
+    {
+        if (rain <= 0) return;
+        blown = (blown + dt * (0.05 + Math.Min(speed, 320) * 0.0045)) % 60;
+        canopy.SetShaderParameter("blown", (float)blown);
+    }
+
     private readonly List<(string, int)> triangles = new();
     /// <summary>For measuring: how many triangles each part has, and switching all of them off.</summary>
     public string Census => string.Join(", ", triangles) + $", hand {Hand.Mesh.SurfaceGetArrayIndexLen(0) / 3}";

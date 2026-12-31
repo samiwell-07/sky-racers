@@ -129,6 +129,28 @@ public sealed partial class AirView : Node3D
         foreach (ShaderMaterial m in materials) m.SetShaderParameter("view_limit", limit);
     }
 
+    private float lampWas;
+
+    /// <summary>The jet's landing light; power 0 = off.</summary>
+    public void SetLandingLight(Vector3 at, Vector3 toward, float power)
+    {
+        if (power <= 0 && lampWas <= 0) return;
+        lampWas = power;
+        foreach (ShaderMaterial m in lampMaterials)
+        {
+            m.SetShaderParameter("lamp_at", new Vector4(at.X, at.Y, at.Z, power));
+            m.SetShaderParameter("lamp_dir", toward);
+        }
+    }
+
+    private readonly List<ShaderMaterial> lampMaterials = new();
+    /// <summary>Lets the landing light fall on this material too.</summary>
+    public ShaderMaterial LitByLamp(ShaderMaterial m)
+    {
+        lampMaterials.Add(m);
+        return m;
+    }
+
     /// <summary>Moves the clouds' shadows along with the clouds.</summary>
     /// <param name="cover">How much of the sky they cover.</param>
     /// <param name="speed">How the pattern moves, in meters per second.</param>
@@ -145,9 +167,12 @@ public sealed partial class AirView : Node3D
     }
 
     /// <summary>Hour 0-24: sunrise about 6, sunset about 18. The sun moves from east (+X) to west (-X).</summary>
-    public void SetTime(double hour, double hazeLevel = 1)
+    /// <param name="hour">Time of day.</param>
+    /// <param name="hazeLevel">1 = usual.</param>
+    /// <param name="storm">0 = as the clouds are, 1 = dark rain clouds everywhere.</param>
+    public void SetTime(double hour, double hazeLevel = 1, double storm = 0)
     {
-        haze = (float)hazeLevel;
+        haze = (float)(hazeLevel * (1 + storm * 1.5));
         double angle = (hour - 6) / 12 * Math.PI;
         double elevation = Math.Asin(Math.Clamp(Math.Sin(angle) * Math.Sin(62 * MathUtil.Deg2Rad), -1, 1));
         var air = new Atmosphere(elevation, hazeLevel);
@@ -170,7 +195,26 @@ public sealed partial class AirView : Node3D
         // Eyes open up in the shade of a valley much more than one exposure for the whole picture can.
         skyLight *= 1 + (0.45f + 0.5f * (float)(1 - MathUtil.Smoothstep(0.12, 0.6, elevation))) * (float)day;
         var table = (float[])air.Table.Clone();
-        Vector3 dark = new Vector3(0.010f, 0.016f, 0.034f) * Night;
+        if (storm > 0)
+        {
+            // Light that comes through thick clouds is weak, grey and comes from everywhere.
+            float s = (float)storm;
+            float Grey(float r, float g, float b) => r * 0.3f + g * 0.5f + b * 0.2f;
+            sunLight *= 1 - 0.80f * s;
+            skyLight = skyLight.Lerp(Vector3.One * Grey(skyLight.X, skyLight.Y, skyLight.Z), s * 0.8f);
+            double sumR = 0, sumG = 0, sumB = 0;
+            for (int i = 0; i < table.Length; i += 4) (sumR, sumG, sumB) = (sumR + table[i], sumG + table[i + 1], sumB + table[i + 2]);
+            float mean = Grey((float)sumR, (float)sumG, (float)sumB) / (table.Length / 4f);
+            for (int i = 0; i < table.Length; i += 4)
+            {
+                float own = Grey(table[i], table[i + 1], table[i + 2]), even = Mathf.Lerp(own, mean, 0.7f) * 0.72f;
+                table[i] = Mathf.Lerp(table[i], even * 0.95f, s * 0.9f);
+                table[i + 1] = Mathf.Lerp(table[i + 1], even, s * 0.9f);
+                table[i + 2] = Mathf.Lerp(table[i + 2], even * 1.09f, s * 0.9f);
+            }
+        }
+        // Clouds shine back a little of the light of the towns below them.
+        Vector3 dark = new Vector3(0.010f, 0.016f, 0.034f) * Night + new Vector3(0.020f, 0.021f, 0.026f) * (float)(storm * MathUtil.Smoothstep(0.20, 0.0, elevation));
         for (int i = 0; i < table.Length; i += 4)
         {
             table[i] += dark.X;

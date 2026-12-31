@@ -59,6 +59,17 @@ public sealed partial class PostView : Node3D
     public float Lens { get; set; } = 1;
     /// <summary>Visible sunbeams: 0 = off, 1 = normal.</summary>
     public float Beams { get; set; } = 1;
+    /// <summary>Lightning, 0 = none.</summary>
+    public float Flash
+    {
+        set
+        {
+            if (Math.Abs(value - flash) < 0.001f) return;
+            flash = value;
+            post.SetShaderParameter("flash", value);
+        }
+    }
+    private float flash;
     public float Blackout { get; set; }
     public float Redout { get; set; }
     /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
