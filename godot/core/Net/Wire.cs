@@ -138,7 +138,7 @@ public static class NetRules
     public const int MaxPlayers = 8, Port = 47800, Ports = 8, MaxMessage = 32 * 1024;
     public const double Countdown = 4;
     /// <summary>A game that is silent this long is gone (s).</summary>
-    public const double Silence = 20;
+    public const double Silence = 45;
 
     public static string CleanName(string? text, int length, string or)
     {

@@ -293,7 +293,7 @@ public sealed partial class Menus
             list.AddChild(Pick("Laps", "Only for circuits.", Enumerable.Range(1, 5).Select(n => (n, n.ToString())).ToArray(), s => s.Laps, (s, v) => s with { Laps = v }));
         }
         if (room.Settings.Mode == GameMode.Dogfight) list.AddChild(Pick("Wins needed", "Whoever shoots down this many first wins.", Enumerable.Range(1, 10).Select(n => (n, n.ToString())).ToArray(), s => s.KillsToWin, (s, v) => s with { KillsToWin = v }));
-        list.AddChild(Pick("Jets", "Everyone in the jet he likes, or all in the same one.", JetCatalog.All.Select(j => (j.Id, $"All: {j.Name}")).Prepend(("", "Everyone his own")).ToArray(), s => s.Jet, (s, v) => s with { Jet = v }));
+        list.AddChild(Pick("Jets", "Everyone picks a jet, or all fly the same one.", JetCatalog.All.Select(j => (j.Id, $"All: {j.Name}")).Prepend(("", "Everyone picks")).ToArray(), s => s.Jet, (s, v) => s with { Jet = v }));
         list.AddChild(Pick("View", "The same view for everyone is fairer.", new[] { (ForcedView.Any, "As you like"), (ForcedView.Cockpit, "Cockpit only"), (ForcedView.Outside, "From behind only") }, s => s.View, (s, v) => s with { View = v }));
         list.AddChild(Heading("Place"));
         list.AddChild(Pick("World", "The classic canyon is hand made. An endless world is different for every seed.", new[] { (false, room.Settings.Seed.Length > 0 ? $"World {room.Settings.Seed}" : "Endless world"), (true, "Classic canyon") }, s => s.World == "classic", (s, v) =>

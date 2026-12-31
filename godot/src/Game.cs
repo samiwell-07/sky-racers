@@ -62,6 +62,9 @@ public sealed partial class Game : Node3D
 
     public override void _Ready()
     {
+        // Building worlds and sounds keeps every thread busy; messages from friends must get through all the same.
+        System.Threading.ThreadPool.GetMinThreads(out int workers, out int ports);
+        System.Threading.ThreadPool.SetMinThreads(Math.Max(workers, System.Environment.ProcessorCount + 8), Math.Max(ports, 8));
         ReadOptions();
         settings = Settings.Load();
         pace = new Pace(GetViewport());
@@ -523,7 +526,7 @@ public sealed partial class Game : Node3D
         FlightTelemetry t = jet.Flight.Telemetry;
         scraping = Math.Max(0, scraping - dt);
         return new Hearing(jet.Flight.State.Throttle, t.Afterburner, t.Speed, t.Mach, Air.At(jet.Position.Y).Density, t.GLoad, t.Aoa, jet.AirbrakeDeploy, view.View == View.Cockpit, wheels.Grounded, data.Stall, data.PullUp, scraping > 0, jet.Position.Y < 2100 ? Rainfall : 0,
-            weapons is { Gun.Overheated: false } && !HandsOff && respawn <= 0 && controls.Held(GameAction.Gun), weapons?.Seeker.Progress ?? 0, weapons?.Seeker.Locked == true, weapons?.Incoming is not null);
+            weapons is { Gun.Overheated: false } && !HandsOff && respawn <= 0 && controls.Held(GameAction.Gun), roundOver ? 0 : weapons?.Seeker.Progress ?? 0, !roundOver && weapons?.Seeker.Locked == true, !roundOver && weapons?.Incoming is not null);
     }
 
     private void Loading(double dt)

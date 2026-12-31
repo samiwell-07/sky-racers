@@ -61,7 +61,7 @@ public sealed partial class FlightHud
                         Stroke(q, q - new Vector2(sx * k, 0), c);
                         Stroke(q, q - new Vector2(0, sy * k), c);
                     }
-                if (j.Target && f.Locked) DrawArc(p, r * 1.35f, 0, Mathf.Tau, 4, c, 3, true);
+                if (j.Target && f.Locked) DrawPolyline(new[] { p + new Vector2(0, -r * 1.45f), p + new Vector2(r * 1.45f, 0), p + new Vector2(0, r * 1.45f), p + new Vector2(-r * 1.45f, 0), p + new Vector2(0, -r * 1.45f) }, c, 3, true);
                 else if (j.Target) DrawArc(p, r * 1.35f, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * (float)f.Lock, 32, c, 3, true);
                 Text(p.X, p.Y - r - 14, j.Shield ? $"{j.Name} (shield)" : j.Name, 18, c, font: Ui.Bold);
                 Text(p.X, p.Y + r + 13, Distance(j.Distance), 16, c);
@@ -92,7 +92,7 @@ public sealed partial class FlightHud
         {
             if (blink < 0.24) Text(mid.X, mid.Y - 190, $"MISSILE  {Distance(m.Distance)}", 40, Red, font: Ui.Bold);
             Text(mid.X, mid.Y - 154, $"Turn hard, drop flares: {controls.KeyLabel(GameAction.Flares)}", 20, Ui.Text);
-            Pointer(m.At, Red, 190, 1.6f);
+            Pointer(m.At, Red, 118, 1.6f);
         }
         else if (f.OutsideLeft is { } left)
         {

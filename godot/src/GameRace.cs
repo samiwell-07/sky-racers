@@ -15,6 +15,7 @@ public sealed partial class Game
     /// <summary>The jets of computer pilots: those that turn well enough for a race.</summary>
     private static readonly string[] RacingJets = { "f16", "f22", "su57", "typhoon", "gripen", "su47", "f15", "fa18", "f35" };
     private const double StartCountdown = 4;
+    private static readonly (double Aside, double Up)[] Lanes = { (-17, 9), (17, -8), (-16, -9), (17, 9), (0, 14) };
 
     private GameMode mode;
     /// <summary>What the host chose, while flying online; it does not touch the player's own settings.</summary>
@@ -218,7 +219,7 @@ public sealed partial class Game
                 o.Flying = true;
             }
             weather.Apply(o.Jet.Flight, 200);
-            o.Jet.FixedUpdate(dt, Steer(o.Brain, o.Jet, o.Race, dt));
+            o.Jet.FixedUpdate(dt, Steer(o.Brain, o.Jet, o.Race, dt, o.Slot));
             if (Racing && !o.Race!.Finished) o.CountGates(course!.Gates, raceTime, dt);
             Vec3 p = o.Jet.Position;
             if (p.Y > world.Ground.GetSurfaceHeight(p.X, p.Z) + 1.5) continue;
@@ -234,13 +235,19 @@ public sealed partial class Game
     }
 
     /// <summary>A computer pilot's stick: through the gates, or straight on once there are none left.</summary>
-    private FlightControls Steer(AiPilot brain, Aircraft plane, RaceProgress? p, double dt)
+    /// <param name="lane">Everyone has his own way through the gates, so that they do not fly through each other.</param>
+    private FlightControls Steer(AiPilot brain, Aircraft plane, RaceProgress? p, double dt, int lane = -1)
     {
+        Waypoint Through(Gate g)
+        {
+            var (aside, up) = lane < 0 ? (0, 0) : Lanes[lane % Lanes.Length];
+            return new Waypoint(g.Center.Clone().AddScaledVector(g.Side, aside).Add(new Vec3(0, up)), g.Normal);
+        }
         if (course is not null && p is not null && (!p.Finished || plan!.Loop))
         {
             int n = course.Gates.Count, i = p.Finished ? NearestGate(plane) : p.GateIndex;
             bool more = plan!.Loop || i + 1 < n;
-            return brain.Fly(plane, Waypoint.Of(course.Gates[i]), more ? Waypoint.Of(course.Gates[(i + 1) % n]) : null, dt);
+            return brain.Fly(plane, Through(course.Gates[i]), more ? Through(course.Gates[(i + 1) % n]) : null, dt);
         }
         FlightState s = plane.Flight.State;
         Vec3 ahead = Aim.Forward(s.Orientation).SetY(0);

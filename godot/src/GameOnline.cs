@@ -100,6 +100,7 @@ public sealed partial class Game
     private void RoomChanged()
     {
         if (net is not { } n) return;
+        Report(n);
         if (n.Link == Link.Ended)
         {
             LeaveRoom(n.Reason);
@@ -232,7 +233,7 @@ public sealed partial class Game
         me.Orientation.Copy(s.Orientation);
         (me.Hot, me.Alive) = (jet.Flight.Telemetry.Afterburner, respawn <= 0);
         bool armed = !HandsOff && net!.Room.Winner == 0;
-        var trigger = armed ? new Trigger(controls.Held(GameAction.Gun), controls.Pressed(GameAction.Missile), controls.Held(GameAction.Missile), controls.Pressed(GameAction.Flares)) : default;
+        var trigger = armed ? new Trigger(controls.Held(GameAction.Gun) || options.ContainsKey("fire"), controls.Pressed(GameAction.Missile), controls.Held(GameAction.Missile), controls.Pressed(GameAction.Flares)) : default;
         w.Update(dt, me, enemies, trigger, world.Ground.GetSurfaceHeight);
         foreach (CombatMessage m in w.Outbox) net!.SendCombat(m);
         w.Outbox.Clear();
@@ -336,10 +337,12 @@ public sealed partial class Game
         f.Incoming = w.Incoming is { } m ? (ToGodot(m.Position), m.Position.DistanceTo(jet.Position)) : null;
         f.Jets.Clear();
         f.Lead = null;
+        // Once somebody has won, only the names stay.
+        if (roundOver) (f.Lock, f.Locked, f.Incoming, f.OutsideLeft) = (0, false, null, null);
         foreach (OtherJet o in others)
         {
             if (!o.Flying) continue;
-            bool target = o.Id == w.Seeker.Target;
+            bool target = !roundOver && o.Id == w.Seeker.Target;
             double far = o.Jet.Position.DistanceTo(jet.Position);
             f.Jets.Add((o.Place, o.Pilot, far, target, o.Jet.Damage.Health, o.Shield));
             if (far < GunRules.Range && fighter is not null && Aim.Off(jet.Position, Aim.Forward(jet.Flight.State.Orientation), o.Jet.Position) < 0.6 && Aim.Lead(fighter, o.Fighter) is { } lead) f.Lead = ToGodot(lead);
