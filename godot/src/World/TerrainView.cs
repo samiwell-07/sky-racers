@@ -18,6 +18,7 @@ public sealed class WorldBuilder : IDisposable
     private readonly SemaphoreSlim waiting = new(0);
     private readonly Thread[] threads;
     private volatile bool stopped;
+    public static readonly Dictionary<string, (int, long)> Asked = new();
 
     public WorldBuilder(WorldSpec spec, int count)
     {
@@ -53,7 +54,10 @@ public sealed class WorldBuilder : IDisposable
             lock (jobs) if (!jobs.TryDequeue(out job, out _)) continue;
             try
             {
+                long before = GC.GetAllocatedBytesForCurrentThread();
                 job(world, props);
+                string name = job.Method.DeclaringType?.DeclaringType?.Name + "." + job.Method.Name;
+                lock (Asked) Asked[name] = (Asked.GetValueOrDefault(name).Item1 + 1, Asked.GetValueOrDefault(name).Item2 + GC.GetAllocatedBytesForCurrentThread() - before);
             }
             catch (Exception e)
             {

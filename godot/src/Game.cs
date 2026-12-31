@@ -272,6 +272,9 @@ public sealed partial class Game : Node3D
     /// <summary>Hands the jet to the player.</summary>
     private void TakeOver()
     {
+        // Tidies up while the screen is dark, and asks for no big sweep during the flight.
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         ApplySettings();
         view.View = settings.CockpitView ? View.Cockpit : View.Chase;
         view.Camera.HOffset = 0;

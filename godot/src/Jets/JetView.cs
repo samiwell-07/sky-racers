@@ -18,6 +18,10 @@ public sealed partial class Trail : MeshInstance3D
     private readonly ArrayMesh mesh = new();
     private readonly float life, startWidth, endWidth, spacing;
     private float length;
+    // Kept between frames, so that nothing has to be thrown away.
+    private Vector3[] pos = Array.Empty<Vector3>();
+    private Color[] color = Array.Empty<Color>();
+    private Vector2[] uv = Array.Empty<Vector2>();
 
     public Trail(Material material, float life, float startWidth, float endWidth, float spacing = 5)
     {
@@ -54,9 +58,7 @@ public sealed partial class Trail : MeshInstance3D
         mesh.ClearSurfaces();
         if (puffs.Count < 2) return;
         int n = puffs.Count + 1;
-        var pos = new Vector3[n * 2];
-        var color = new Color[n * 2];
-        var uv = new Vector2[n * 2];
+        if (pos.Length != n * 2) (pos, color, uv) = (new Vector3[n * 2], new Color[n * 2], new Vector2[n * 2]);
         for (int i = 0; i < n; i++)
         {
             Puff p = i < puffs.Count ? puffs[i] : new Puff { At = head, Strength = strength, Length = length + moved };

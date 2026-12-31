@@ -12,6 +12,13 @@ public class TriangleNetTests
 
     private static double Area(int a, int b, int c) => ((b % N - a % N) * (c / N - a / N) - (c % N - a % N) * (b / N - a / N)) / 2.0;
 
+    private static List<int> Build(Func<int, int, int, double> error)
+    {
+        var index = new List<int>();
+        TriangleNet.Build(index, error);
+        return index;
+    }
+
     /// <summary>The whole square is covered exactly once, and no corner lies on another triangle's side.</summary>
     private static void AssertWhole(List<int> index)
     {
@@ -33,12 +40,12 @@ public class TriangleNetTests
     }
 
     [Fact]
-    public void FlatGroundNeedsTwoTriangles() => Assert.Equal(6, TriangleNet.Build((_, _, _) => 0).Count);
+    public void FlatGroundNeedsTwoTriangles() => Assert.Equal(6, Build((_, _, _) => 0).Count);
 
     [Fact]
     public void RoughGroundKeepsEveryPoint()
     {
-        List<int> index = TriangleNet.Build((_, _, _) => 2);
+        List<int> index = Build((_, _, _) => 2);
         Assert.Equal(TriangleNet.Cells * TriangleNet.Cells * 6, index.Count);
         AssertWhole(index);
     }
@@ -47,7 +54,7 @@ public class TriangleNetTests
     public void AHillIsFineOnlyWhereItBends()
     {
         double Height(int k) => 40 * Math.Exp(-((k % N - 20) * (k % N - 20) + (k / N - 30) * (k / N - 30)) / 60.0);
-        List<int> index = TriangleNet.Build((a, b, m) => Math.Abs((Height(a) + Height(b)) / 2 - Height(m)) / 0.5);
+        List<int> index = Build((a, b, m) => Math.Abs((Height(a) + Height(b)) / 2 - Height(m)) / 0.5);
         Assert.InRange(index.Count / 3, 100, 3000);
         AssertWhole(index);
     }

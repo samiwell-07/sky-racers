@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Godot;
 using SkyRacers.Core;
 using static SkyRacers.Core.MathUtil;
@@ -33,13 +34,36 @@ public sealed class TileData
 
     private static readonly int[] GroundIndex = MakeGroundIndex();
 
+    /// <summary>
+    /// Working space that every thread keeps for its next tile. Throwing it away each time made the game
+    /// stop for memory sweeps several times per minute.
+    /// </summary>
+    private sealed class Space
+    {
+        private const int Side = Cells + 1, Wide = Side + Pad * 2, Count = Side * Side + Cells * 4;
+        public readonly double[] H = new double[Wide * Wide], Level = new double[Wide * Wide], Woods = new double[Wide * Wide], Top = new double[Wide * Wide], Wet = new double[Wide * Wide], None = new double[Wide * Wide];
+        public readonly SurfaceSample[] Surface = new SurfaceSample[Wide * Wide];
+        public readonly Vector3[] At = new Vector3[Count], Normal = new Vector3[Count];
+        public readonly Color[] Color = new Color[Count];
+        public readonly int[] Id = new int[Side * Side];
+        public readonly bool[] Used = new bool[Side * Side];
+        public readonly List<Vector3> WaterAt = new(Side * Side), WaterUp = new(Side * Side);
+        public readonly List<Color> WaterColor = new(Side * Side);
+        public readonly List<int> WaterIndex = new(Cells * Cells * 6), Net = new(Cells * Cells * 6 + Cells * 24);
+        public readonly Dictionary<int, (Vector3 At, Vector3 Normal)> Shore = new();
+    }
+
+    [ThreadStatic] private static Space? own;
+
     public static TileData Build(IWorld world, PropPlacement placement, TileKey key)
     {
         double size = key.Size, cell = size / Cells, x0 = key.X * size, z0 = key.Z * size;
         const int n = Cells + 1, m = n + Pad * 2;
-        var h = new double[m * m];
-        var level = new double[m * m];
-        var surface = new SurfaceSample[m * m];
+        Space s = own ??= new Space();
+        double[] h = s.H, level = s.Level, woods = s.Woods;
+        SurfaceSample[] surface = s.Surface;
+        Array.Clear(surface);
+        Array.Clear(woods);
         bool wet = false, deep = true;
         double sea = world.Config.WaterLevel;
         if (world is SeededWorld seeded) seeded.SmallestDetail = key.Level == 0 ? 0 : cell * 2.6;
@@ -62,7 +86,6 @@ public sealed class TileData
         if (world is SeededWorld restore) restore.SmallestDetail = 0;
 
         var data = new TileData { Key = key };
-        var woods = new double[m * m];
         if (!deep && world.Grand)
         {
             IReadOnlyList<CitySite> cities = world.CitiesNear(x0 + size / 2, z0 + size / 2, size * 0.75);
@@ -93,9 +116,10 @@ public sealed class TileData
     /// Points of the ground beside a shoreline move sideways until they lie on it. Without this the shore
     /// follows the square grid in steps; with it, it is as smooth as the water's real edge.
     /// </summary>
-    private static Dictionary<int, (Vector3, Vector3)> Shoreline(IWorld world, double[] h, double[] level, int m, double cell, double x0, double z0)
+    private static Dictionary<int, (Vector3 At, Vector3 Normal)> Shoreline(IWorld world, double[] h, double[] level, int m, double cell, double x0, double z0)
     {
-        var shore = new Dictionary<int, (Vector3, Vector3)>();
+        Dictionary<int, (Vector3 At, Vector3 Normal)> shore = own!.Shore;
+        shore.Clear();
         const int n = Cells + 1;
         // Too deep for its slope to be within reach of the shore.
         bool Stays(int k) => level[k] > h[k] && level[k] - h[k] > Hypot(h[k + 1] - h[k - 1], h[k + m] - h[k - m]) / 2 * 0.55;
@@ -110,8 +134,9 @@ public sealed class TileData
                 int k = (j + Pad) * m + i + Pad;
                 bool wet = level[k] > h[k], edge = false;
                 double water = wet ? level[k] : double.NegativeInfinity;
-                foreach (int q in new[] { k - 1, k + 1, k - m, k + m, k - m + 1, k + m - 1 })
+                for (int way = 0; way < 6; way++)
                 {
+                    int q = k + (way switch { 0 => -1, 1 => 1, 2 => -m, 3 => m, 4 => 1 - m, _ => m - 1 });
                     bool other = level[q] > h[q];
                     edge |= other != wet;
                     if (other) water = Math.Max(water, level[q]);
@@ -156,14 +181,15 @@ public sealed class TileData
     /// The ground's triangles: from afar, smooth land needs only a few. The nearest tiles keep the full
     /// grid, split like HeightField, because trees stand and jets crash on exactly that.
     /// </summary>
-    private static int[] Net(double[] h, SurfaceSample[] surface, double[] woods, double[] level, double[]? wet, int m, double cell, int lod, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore)
+    private static Span<int> Net(double[] h, SurfaceSample[] surface, double[] woods, double[] level, double[]? wet, int m, double cell, int lod, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore)
     {
         if (lod == 0) return GroundIndex;
         // Such a tile is only shown from farther away than 0.85 of its width; a pixel is about 0.0012 of the distance.
         double high = 1 / (cell * Cells * 0.85 * 0.0016), bend = 1 / 0.10;
         const int n = Cells + 1;
         int At(int v) => (v / n + Pad) * m + v % n + Pad;
-        List<int> index = TriangleNet.Build((va, vb, vm) =>
+        List<int> index = own!.Net;
+        TriangleNet.Build(index, (va, vb, vm) =>
         {
             int a = At(va), b = At(vb), k = At(vm);
             if (shore is not null && shore.ContainsKey(k)) return 2;
@@ -178,7 +204,8 @@ public sealed class TileData
             return wet is null ? worst : Math.Max(worst, Off(wet[a], wet[b], wet[k]) * 20);
         });
         // The skirt hangs from those points of the border that are left.
-        var used = new bool[n * n];
+        bool[] used = own.Used;
+        Array.Clear(used);
         foreach (int v in index) used[v] = true;
         int last = 0;
         for (int b = 1; b <= Cells * 4; b++)
@@ -186,20 +213,18 @@ public sealed class TileData
             int next = b % (Cells * 4);
             if (!used[Border(next)]) continue;
             int t0 = Border(last), t1 = Border(next), b0 = n * n + last, b1 = n * n + next;
-            index.AddRange(new[] { t0, b0, t1, t1, b0, b1 });
+            Add(index, t0, b0, t1, t1, b0, b1);
             last = next;
         }
-        return index.ToArray();
+        return CollectionsMarshal.AsSpan(index);
     }
 
     /// <summary>Color: paved; sand above one half, forest below; how open to the sky; height above the water / 40.</summary>
-    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore = null, double[]? wet = null)
+    private void BuildGround(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell, int lod, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore = null, double[]? wet = null, double[]? depths = null, double[]? bed = null)
     {
         const int n = Cells + 1;
-        int count = n * n + Cells * 4;
-        var pos = new Vector3[count];
-        var normal = new Vector3[count];
-        var color = new Color[count];
+        Vector3[] pos = own!.At, normal = own.Normal;
+        Color[] color = own.Color;
         double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
         for (int j = 0; j < n; j++)
         {
@@ -218,6 +243,7 @@ public sealed class TileData
                 double open = 0.5 - near / cell * 1.1 - far / (cell * 3) * 1.3;
                 double water = level[k] > double.NegativeInfinity ? level[k] : sea;
                 color[v] = new Color((float)surface[k].Paved, (float)Clamp(0.5 + surface[k].Sand * 0.5 - woods[k] * 0.5, 0, 1), (float)Clamp(open, 0, 1), (float)Clamp((y - water) / 40, 0, 1));
+                if (depths is not null) color[v] = color[v] with { R = wet![k] > 0 ? 1 : 0, A = (float)Clamp((depths[k] - bed![k]) / 30, 0, 1) };
             }
         }
         // A skirt hides the cracks between tiles of different detail.
@@ -237,24 +263,11 @@ public sealed class TileData
     private void BuildFar(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell)
     {
         // Far away the lower water hides under the land, so heights above it are all that counts.
-        var top = new double[h.Length];
+        double[] top = own!.Top, wet = own.Wet;
         for (int k = 0; k < h.Length; k++) top[k] = Math.Max(h[k], double.IsNegativeInfinity(level[k]) ? 0 : level[k]);
-        var wet = new double[h.Length];
         for (int k = 0; k < h.Length; k++) wet[k] = level[k] > h[k] ? 1 + Math.Min(1, (level[k] - h[k]) / 30) * 0.2 : 0;
-        const int n = Cells + 1;
         // Land and water are one surface here; `wet` keeps the line between them.
-        BuildGround(top, surface, woods, new double[h.Length], m, cell, Key.Level, 0, null, wet);
-        var color = Ground![(int)Mesh.ArrayType.Color].AsColorArray();
-        Color Mixed(int i, int j)
-        {
-            int k = (j + Pad) * m + i + Pad;
-            double depth = level[k] - h[k];
-            return color[j * n + i] with { R = depth > 0 ? 1 : 0, A = (float)Clamp(depth / 30, 0, 1) };
-        }
-        var mixed = new Color[color.Length];
-        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) mixed[j * n + i] = Mixed(i, j);
-        for (int b = 0; b < Cells * 4; b++) mixed[n * n + b] = mixed[Border(b)];
-        Ground[(int)Mesh.ArrayType.Color] = mixed;
+        BuildGround(top, surface, woods, own.None, m, cell, Key.Level, 0, null, wet, level, h);
         // The shader lowers far ground because the earth is round.
         GroundBox = GroundBox.Expand(new Vector3(0, GroundBox.Position.Y - 1400, 0));
     }
@@ -263,11 +276,15 @@ public sealed class TileData
     private void BuildWater(double[] h, double[] level, int m, double cell, double sea, Dictionary<int, (Vector3 At, Vector3 Normal)>? shore, bool fine)
     {
         const int n = Cells + 1;
-        var id = new int[n * n];
+        int[] id = own!.Id;
         Array.Fill(id, -1);
-        var pos = new List<Vector3>();
-        var color = new List<Color>();
-        var index = new List<int>();
+        List<Vector3> pos = own.WaterAt, normal = own.WaterUp;
+        List<Color> color = own.WaterColor;
+        List<int> index = own.WaterIndex;
+        pos.Clear();
+        normal.Clear();
+        color.Clear();
+        index.Clear();
         double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
         bool Wet(int i, int j) => level[(j + Pad) * m + i + Pad] > h[(j + Pad) * m + i + Pad];
 
@@ -313,6 +330,7 @@ public sealed class TileData
                 open = Smoothstep(4, 30, depth) * (Math.Abs(y - sea) < 0.6 ? 1 : 0.12);
             }
             pos.Add(place);
+            normal.Add(Vector3.Up);
             color.Add(new Color((float)Clamp(depth / 30, 0, 1), (float)open, (float)(1 - Smoothstep(0, 4, depth)), 1));
             return id[j * n + i] = pos.Count - 1;
         }
@@ -325,7 +343,7 @@ public sealed class TileData
                 {
                     if (!(Wet(i, j) || Wet(i + 1, j) || Wet(i, j + 1) || Wet(i + 1, j + 1))) continue;
                     int a = Vertex(i, j), b = Vertex(i + 1, j), c = Vertex(i, j + 1), d = Vertex(i + 1, j + 1);
-                    index.AddRange(new[] { a, b, c, b, d, c });
+                    Add(index, a, b, c, b, d, c);
                 }
             }
         }
@@ -338,31 +356,42 @@ public sealed class TileData
                 double depth = level[k] - h[k];
                 return depth <= 0 ? -20 : Math.Min(depth, 30) * 0.5 + Smoothstep(4, 30, depth) * 6 + (level[k] - sea) * 2;
             }
-            List<int> net = TriangleNet.Build((a, b, k) => shore is not null && shore.ContainsKey((k / n + Pad) * m + k % n + Pad) ? 2 : Math.Abs((Look(a) + Look(b)) / 2 - Look(k)));
+            List<int> net = own.Net;
+            TriangleNet.Build(net, (a, b, k) => shore is not null && shore.ContainsKey((k / n + Pad) * m + k % n + Pad) ? 2 : Math.Abs((Look(a) + Look(b)) / 2 - Look(k)));
             for (int q = 0; q < net.Count; q += 3)
             {
                 int a = net[q], b = net[q + 1], c = net[q + 2];
                 if (!(Wet(a % n, a / n) || Wet(b % n, b / n) || Wet(c % n, c / n))) continue;
-                index.AddRange(new[] { Vertex(a % n, a / n), Vertex(b % n, b / n), Vertex(c % n, c / n) });
+                index.Add(Vertex(a % n, a / n));
+                index.Add(Vertex(b % n, b / n));
+                index.Add(Vertex(c % n, c / n));
             }
         }
         if (index.Count == 0) return;
-        var normal = new Vector3[pos.Count];
-        Array.Fill(normal, Vector3.Up);
-        Water = Arrays(pos.ToArray(), normal, color.ToArray(), index.ToArray());
+        Water = Arrays(CollectionsMarshal.AsSpan(pos), CollectionsMarshal.AsSpan(normal), CollectionsMarshal.AsSpan(color), CollectionsMarshal.AsSpan(index));
         float size = (float)(cell * Cells);
         WaterBox = new Aabb(new Vector3(0, (float)lo - 3, 0), new Vector3(size, (float)(hi - lo) + 6, size));
     }
 
-    private static Godot.Collections.Array Arrays(Vector3[] pos, Vector3[] normal, Color[] color, int[] index)
+    private static Godot.Collections.Array Arrays(Span<Vector3> pos, Span<Vector3> normal, Span<Color> color, Span<int> index)
     {
         var a = new Godot.Collections.Array();
         a.Resize((int)Mesh.ArrayType.Max);
-        a[(int)Mesh.ArrayType.Vertex] = pos;
-        a[(int)Mesh.ArrayType.Normal] = normal;
-        a[(int)Mesh.ArrayType.Color] = color;
-        a[(int)Mesh.ArrayType.Index] = index;
+        a[(int)Mesh.ArrayType.Vertex] = Variant.CreateFrom(pos);
+        a[(int)Mesh.ArrayType.Normal] = Variant.CreateFrom(normal);
+        a[(int)Mesh.ArrayType.Color] = Variant.CreateFrom(color);
+        a[(int)Mesh.ArrayType.Index] = Variant.CreateFrom(index);
         return a;
+    }
+
+    private static void Add(List<int> to, int a, int b, int c, int d, int e, int f)
+    {
+        to.Add(a);
+        to.Add(b);
+        to.Add(c);
+        to.Add(d);
+        to.Add(e);
+        to.Add(f);
     }
 
     /// <summary>Vertex on the tile's edge, going round it once.</summary>

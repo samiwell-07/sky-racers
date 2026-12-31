@@ -19,6 +19,8 @@ public sealed partial class JetShadow : MeshInstance3D
     private readonly ShaderMaterial material;
     private readonly ArrayMesh mesh = new();
     private readonly float half;
+    private readonly Vector3[] pos = new Vector3[(Cells + 1) * (Cells + 1)];
+    private readonly Vector2[] uv = new Vector2[(Cells + 1) * (Cells + 1)];
     private static readonly int[] Index = MakeIndex();
 
     public JetShadow(string id, AirView air, Func<double, double, double> surface)
@@ -86,8 +88,6 @@ public sealed partial class JetShadow : MeshInstance3D
             return Mathf.Lerp(Mathf.Lerp(h[j * Probes + i], h[j * Probes + i + 1], u - i), Mathf.Lerp(h[(j + 1) * Probes + i], h[(j + 1) * Probes + i + 1], u - i), v - j);
         }
         const int n = Cells + 1;
-        var pos = new Vector3[n * n];
-        var uv = new Vector2[n * n];
         for (int j = 0; j < n; j++)
         {
             for (int i = 0; i < n; i++)

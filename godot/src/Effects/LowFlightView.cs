@@ -22,6 +22,7 @@ public sealed partial class LowFlightView : Node3D
     private readonly ShaderMaterial water, earth;
     private readonly WorldView world;
     private readonly Mark[] marks = new Mark[WakePoints];
+    private readonly Vector4[] points = new Vector4[16];
     private int count;
     private double ringAge = 99;
     private Vector3 ringAt;
@@ -123,7 +124,7 @@ public sealed partial class LowFlightView : Node3D
         }
         // The outer waves: slow behind a slow jet, a wide shock wave behind a supersonic one.
         float arm = mach > 1.02 ? (float)Math.Min(260, speed / Math.Sqrt(mach * mach - 1)) : 34;
-        var points = new Vector4[16];
+        Array.Clear(points);
         Vector4 area = new(float.MaxValue, float.MaxValue, float.MinValue, float.MinValue);
         for (int i = 0; i < count; i++)
         {
