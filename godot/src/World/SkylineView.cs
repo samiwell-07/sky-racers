@@ -18,6 +18,7 @@ public sealed partial class SkylineView : Node3D
 
     private readonly WorldBuilder builder;
     private readonly IWorld world;
+    private readonly Horizon horizon;
     private readonly Material[] materials;
     private readonly ArrayMesh[] meshes;
     private readonly Dictionary<(int, int), Node3D?> chunks = new();
@@ -25,9 +26,9 @@ public sealed partial class SkylineView : Node3D
     private double centerX = double.NaN, centerZ;
 
     /// <param name="materials">For box, round and tapered buildings.</param>
-    public SkylineView(WorldBuilder builder, IWorld world, Material[] materials, ArrayMesh[] meshes)
+    public SkylineView(WorldBuilder builder, IWorld world, Horizon horizon, Material[] materials, ArrayMesh[] meshes)
     {
-        (this.builder, this.world, this.materials, this.meshes) = (builder, world, materials, meshes);
+        (this.builder, this.world, this.horizon, this.materials, this.meshes) = (builder, world, horizon, materials, meshes);
         Name = "Skyline";
     }
 
@@ -55,7 +56,11 @@ public sealed partial class SkylineView : Node3D
         foreach (var (key, node) in chunks.ToList())
         {
             if (wanted.Contains(key) || MathUtil.Hypot((key.Item1 + 0.5) * Size - eye.X, (key.Item2 + 0.5) * Size - eye.Z) < Reach + 1000) continue;
-            node?.QueueFree();
+            if (node is not null)
+            {
+                horizon.Remove(node);
+                node.QueueFree();
+            }
             chunks.Remove(key);
         }
     }
@@ -94,6 +99,7 @@ public sealed partial class SkylineView : Node3D
             node.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = materials[k], CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
         AddChild(node);
+        horizon.Add(node, new Aabb(node.Position + box.Position, box.Size));
         chunks[key] = node;
     }
 }

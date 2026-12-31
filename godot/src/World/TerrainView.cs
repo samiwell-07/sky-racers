@@ -95,14 +95,16 @@ public sealed partial class TerrainView : Node3D
     private readonly Dictionary<TileKey, Tile> tiles = new();
     private readonly ConcurrentQueue<TileData> finished = new();
     private readonly WorldBuilder builder;
+    private readonly Horizon horizon;
     private readonly Material groundMaterial, waterMaterial;
     private readonly List<TileKey> stale = new();
     private HashSet<Tile> shown = new(), shownBefore = new();
     private ulong frame;
 
-    public TerrainView(WorldBuilder builder, Material ground, Material water)
+    public TerrainView(WorldBuilder builder, Horizon horizon, Material ground, Material water)
     {
         this.builder = builder;
+        this.horizon = horizon;
         groundMaterial = ground;
         waterMaterial = water;
         Name = "Terrain";
@@ -138,8 +140,12 @@ public sealed partial class TerrainView : Node3D
         foreach (var (key, tile) in tiles) if (tile.Ready && frame - tile.LastUsed > 240) stale.Add(key);
         foreach (TileKey key in stale)
         {
-            tiles[key].Ground?.QueueFree();
-            tiles[key].Water?.QueueFree();
+            foreach (MeshInstance3D? part in new[] { tiles[key].Ground, tiles[key].Water })
+            {
+                if (part is null) continue;
+                horizon.Remove(part);
+                part.QueueFree();
+            }
             tiles.Remove(key);
         }
     }
@@ -222,6 +228,7 @@ public sealed partial class TerrainView : Node3D
             Visible = false,
         };
         AddChild(node);
+        horizon.Add(node, new Aabb(node.Position + box.Position, box.Size));
         return node;
     }
 }

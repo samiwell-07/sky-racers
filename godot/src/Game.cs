@@ -350,6 +350,7 @@ public sealed partial class Game : Node3D
                 break;
             case Phase.Flying:
                 time += dt;
+                FlyBench();
                 Buttons();
                 Show(dt);
                 break;

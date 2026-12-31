@@ -10,6 +10,7 @@ namespace SkyRacers;
 /// <summary>
 /// Development options (after "--"). They skip the menus and keep the player's settings file as it is.
 ///   --shot file.png [--after 0.4,1.2]   fly, save pictures at these seconds, quit
+///   --bench [file.csv]                  fly the same five flights as always, save their frame times, quit
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
@@ -57,7 +58,7 @@ public sealed partial class Game
         settings.Seed = options.GetValueOrDefault("seed", "42");
         if (Numbers("stick") is { } s) scripted = new FlightControls { Pitch = s[0], Roll = s[1], ThrottleLever = s[2] };
         if (Numbers("look") is { } l) scriptedLook = new Vector2((float)l[0], (float)l[1]);
-        if (options.ContainsKey("shot") || options.ContainsKey("profile")) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        if (options.ContainsKey("shot") || options.ContainsKey("profile") || options.ContainsKey("bench")) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         GetTree().Root.CloseRequested += () => GetTree().Quit();
         Load(ChosenWorld(), () =>
         {
@@ -91,7 +92,7 @@ public sealed partial class Game
     }
 
     /// <summary>For pictures and measurements: the jet waits until the world around it is complete.</summary>
-    private bool Frozen => options.ContainsKey("profile") || (options.ContainsKey("shot") && settled < 12);
+    private bool Frozen => options.ContainsKey("profile") || options.ContainsKey("bench") || (options.ContainsKey("shot") && settled < 12);
 
     private void Develop(double dt)
     {
@@ -99,6 +100,11 @@ public sealed partial class Game
         if (settled < 12 && flown == 0)
         {
             settled = world.Settled ? settled + 1 : 0;
+            return;
+        }
+        if (options.ContainsKey("bench"))
+        {
+            Bench(dt);
             return;
         }
         if (options.ContainsKey("profile"))
@@ -114,6 +120,7 @@ public sealed partial class Game
             else if (part == "skyline") world.Trees.Skyline.Visible = false;
             else if (part == "shadows") world.Trees.ShadowsVisible = false;
             else if (part == "ground") world.Terrain.Visible = false;
+            else if (part == "horizon") world.Horizon.Enabled = false;
             else if (part == "runway") world.RunwayVisible = false;
             else if (part == "beams") post.Beams = 0;
         }

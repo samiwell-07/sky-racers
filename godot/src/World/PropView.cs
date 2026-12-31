@@ -2,61 +2,71 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Godot;
 using SkyRacers.Core;
 
 namespace SkyRacers;
 
 /// <summary>
-/// Draws trees, rocks, buildings, bridges, arches and power lines around the camera, cell by cell.
-/// Near cells show every tree, in four parts with their own level of detail; from farther away a
-/// forest is its closed roof, with only edges and giants drawn as trees.
+/// Draws trees, rocks, buildings, bridges, arches and power lines around the camera. Everything far
+/// away is merged into pieces 1.6 km wide, a handful of draws each. The cells right around the camera
+/// are drawn on their own, with full detail; the merged pieces leave those cells out in their shaders.
 /// </summary>
 public sealed partial class PropView : Node3D
 {
-    private const double UploadBudgetMs = 1.5, NearTrees = 850;
-    private const float ShadowReach = 1100;
+    private const double UploadBudgetMs = 1.5, NearReach = 850, PrepareReach = NearReach + 260, ChunkSize = PropCell.Size * CellData.ChunkCells;
     private static readonly double[] DetailLimits = { 105, 380 };
 
-    private sealed class CellView
+    /// <summary>A cell close enough for full detail. Made ahead of time, shown when it is time.</summary>
+    private sealed class NearCell
     {
         public CellData Data = null!;
-        public Node3D Node = null!, Far = null!;
-        public Node3D? Near;
+        public Node3D Node = null!;
         public readonly List<(MultiMesh Mesh, int Kind, int Quarter)> Parts = new();
         public readonly int[] Detail = { -1, -1, -1, -1 };
         public MultiMesh? Rocks;
     }
 
+    private sealed class Chunk
+    {
+        public readonly CellData?[] Cells = new CellData?[CellData.ChunkCells * CellData.ChunkCells];
+        public int Missing = CellData.ChunkCells * CellData.ChunkCells;
+        public MergedCells Merged = null!;
+        public Node3D? Node;
+    }
+
     private readonly WorldBuilder builder;
     private readonly PropField field;
     private readonly IWorld world;
+    private readonly Horizon horizon;
     /// <summary>Trees and rocks in three levels of detail.</summary>
     private readonly ArrayMesh[] conifers, broadleaves, rocks;
-    private readonly ArrayMesh[] fixedMeshes;
-    private readonly Material[] fixedMaterials;
-    private readonly Material structureMaterial, canopyMaterial;
+    private readonly ArrayMesh[] farMeshes;
+    private readonly Material[] farMaterials;
+    private readonly Material leaves, rockMaterial, structureMaterial, canopyMaterial;
     private readonly ShaderMaterial shadowMaterial;
     private readonly ArrayMesh shadowMesh;
-    private readonly List<ShaderMaterial> moving = new(), fading = new();
-    private readonly List<MultiMeshInstance3D> shadowNodes = new();
-    private readonly Dictionary<(int, int), CellView?> cells = new();
-    private readonly ConcurrentQueue<CellData> finished = new();
+    private readonly List<ShaderMaterial> moving = new(), fading = new(), leavingOut = new();
+    private readonly Dictionary<(int, int), Chunk> chunks = new();
+    private readonly Dictionary<(int, int), NearCell> near = new();
+    private readonly ConcurrentQueue<((int, int) Key, Chunk Chunk)> finished = new();
     private readonly Dictionary<object, Node3D> structures = new();
     private readonly List<Vec3> pilots = new();
     private double centerX = double.NaN, centerZ, viewDistance = 4400;
+    private bool shadowsVisible = true;
 
-    public PropView(WorldBuilder builder, IWorld world, PropField field, AirView air, Texture photos)
+    public PropView(WorldBuilder builder, IWorld world, PropField field, AirView air, Horizon horizon, Texture photos)
     {
         this.builder = builder;
         this.world = world;
         this.field = field;
+        this.horizon = horizon;
         Name = "Props";
         conifers = Enumerable.Range(0, 3).Select(PropMeshes.Conifer).ToArray();
         broadleaves = Enumerable.Range(0, 3).Select(PropMeshes.Broadleaf).ToArray();
         rocks = Enumerable.Range(0, 3).Select(PropMeshes.Rock).ToArray();
         ArrayMesh box = PropMeshes.Walls();
-        fixedMeshes = new[] { rocks[0], box, PropMeshes.Roof(), box };
         ShaderMaterial Material(string name)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/{name}.gdshader") };
@@ -70,30 +80,45 @@ public sealed partial class PropView : Node3D
             moving.Add(m);
             return m;
         }
-        ShaderMaterial rock = Material("solid"), roof = Material("solid"), house = Material("building"), concrete = Material("solid"), canopy = Material("canopy");
-        Leaves = Material("leaves");
-        moving.Add(Leaves);
-        fading.Add(Leaves);
+        ShaderMaterial Leaves(bool far)
+        {
+            ShaderMaterial m = Material(far ? "leaves_far" : "leaves");
+            moving.Add(m);
+            fading.Add(m);
+            if (far) leavingOut.Add(m);
+            return m;
+        }
+        ShaderMaterial Rock(bool far)
+        {
+            ShaderMaterial m = Material("solid");
+            m.SetShaderParameter("ground_color", photos);
+            m.SetShaderParameter("photo_layer", 2);
+            if (far) leavingOut.Add(m);
+            return m;
+        }
+        ShaderMaterial roof = Material("solid"), house = Material("building"), concrete = Material("solid"), canopy = Material("canopy"), leavesFar = Leaves(true);
+        leaves = Leaves(false);
+        rockMaterial = Rock(false);
         fading.Add(canopy);
         canopy.SetShaderParameter("crown_map", Noise.Crowns);
-        rock.SetShaderParameter("ground_color", photos);
-        rock.SetShaderParameter("photo_layer", 2);
         concrete.SetShaderParameter("ground_color", photos);
         concrete.SetShaderParameter("photo_layer", 6);
         concrete.SetShaderParameter("photo_strength", 0.6f);
         roof.SetShaderParameter("photo_strength", 0f);
         house.SetShaderParameter("house", true);
         ShaderMaterial tower = Tower(0);
-        fixedMaterials = new Godot.Material[] { rock, house, roof, tower };
+        // In the order of CellData's far kinds.
+        farMeshes = new[] { conifers[2], broadleaves[2], rocks[2], box, PropMeshes.Roof(), box };
+        farMaterials = new Godot.Material[] { leavesFar, leavesFar, Rock(true), house, roof, tower };
         structureMaterial = concrete;
         canopyMaterial = canopy;
         shadowMaterial = Material("shadow");
         shadowMaterial.RenderPriority = -90;
-        shadowMaterial.SetShaderParameter("reach", ShadowReach);
+        shadowMaterial.SetShaderParameter("reach", (float)NearReach);
         var q = new MeshWriter();
         foreach (var (u, v) in new[] { (0f, -1f), (1f, -1f), (1f, 1f), (0f, -1f), (1f, 1f), (0f, 1f) }) q.Add(new Vector3(u, 0, v), Vector3.Up, Colors.White);
         shadowMesh = q.Build();
-        AddChild(Skyline = new SkylineView(builder, world, new Godot.Material[] { tower, Tower(1), Tower(2) }, new[] { box, PropMeshes.RoundTower(), PropMeshes.Walls((float)Building.TaperTop) }));
+        AddChild(Skyline = new SkylineView(builder, world, horizon, new Godot.Material[] { tower, Tower(1), Tower(2) }, new[] { box, PropMeshes.RoundTower(), PropMeshes.Walls((float)Building.TaperTop) }));
         ViewDistance = viewDistance;
     }
 
@@ -105,7 +130,6 @@ public sealed partial class PropView : Node3D
         m.SetShaderParameter("view_distance", (float)viewDistance);
     }
 
-    private ShaderMaterial Leaves { get; }
     public SkylineView Skyline { get; }
 
     /// <summary>For measuring what the soft shadows cost.</summary>
@@ -113,7 +137,8 @@ public sealed partial class PropView : Node3D
     {
         set
         {
-            foreach (MultiMeshInstance3D s in shadowNodes) if (IsInstanceValid(s)) s.Visible = value;
+            shadowsVisible = value;
+            foreach (NearCell c in near.Values) if (c.Node.GetNodeOrNull<Node3D>("Shadows") is { } s) s.Visible = value;
         }
     }
 
@@ -138,128 +163,187 @@ public sealed partial class PropView : Node3D
         pilots.AddRange(positions);
     }
 
+    private static double Outside(double corner, double size, double at) => Math.Max(Math.Max(corner - at, 0), at - corner - size);
+
+    /// <summary>Distance from the camera to the nearest point of square (i, j) of a grid.</summary>
+    private double Distance(double i, double j, double size) => MathUtil.Hypot(Outside(i * size, size, centerX), Outside(j * size, size, centerZ));
+
     public void Refresh(Vector3 eye, double time)
     {
         foreach (ShaderMaterial m in moving) m.SetShaderParameter("now", (float)time);
         Skyline.Refresh(eye);
         ulong start = Time.GetTicksUsec();
-        while (Time.GetTicksUsec() - start < UploadBudgetMs * 1000 && finished.TryDequeue(out CellData? data)) Upload(data);
-        if (Math.Abs(eye.X - centerX) < 25 && Math.Abs(eye.Z - centerZ) < 25) return;
+        while (Time.GetTicksUsec() - start < UploadBudgetMs * 1000 && finished.TryDequeue(out var done)) Upload(done.Key, done.Chunk);
+        if (Math.Abs(eye.X - centerX) < 25 && Math.Abs(eye.Z - centerZ) < 25)
+        {
+            Prepare(1);
+            return;
+        }
+        bool first = double.IsNaN(centerX);
         centerX = eye.X;
         centerZ = eye.Z;
-        int reach = (int)Math.Ceiling(ViewDistance / PropCell.Size), ci = (int)Math.Floor(eye.X / PropCell.Size), cj = (int)Math.Floor(eye.Z / PropCell.Size);
+        // A little early, so a piece is complete before its first trees grow out of the haze.
+        double load = ViewDistance + 500;
+        int reach = (int)Math.Ceiling(load / ChunkSize), ci = (int)Math.Floor(eye.X / ChunkSize), cj = (int)Math.Floor(eye.Z / ChunkSize);
         for (int j = cj - reach; j <= cj + reach; j++)
-        {
             for (int i = ci - reach; i <= ci + reach; i++)
-            {
-                double d = Distance(i, j);
-                if (d > ViewDistance || cells.ContainsKey((i, j))) continue;
-                cells[(i, j)] = null;
-                (int x, int z) = (i, j);
-                builder.Add(d + 150, (w, placement) => finished.Enqueue(CellData.Pack(placement.Generate(x, z), w)));
-            }
-        }
-        foreach (var (key, view) in cells.ToList())
+                if (!chunks.ContainsKey((i, j)) && Distance(i, j, ChunkSize) < load) Request(i, j);
+        foreach (var (key, chunk) in chunks.ToList())
         {
-            double d = Distance(key.Item1, key.Item2);
-            if (d > ViewDistance + PropCell.Size)
-            {
-                view?.Node.QueueFree();
-                cells.Remove(key);
-            }
-            else if (view is not null) SetDetail(view, d);
+            if (Distance(key.Item1, key.Item2, ChunkSize) < load + 600) continue;
+            if (chunk.Node is not null) Drop(chunk.Node);
+            chunks.Remove(key);
         }
-        field.Trim(eye.X, eye.Z, ViewDistance + 1200, pilots);
+        field.Trim(eye.X, eye.Z, ViewDistance + ChunkSize * 1.5, pilots);
+        Prepare(first ? 100 : 1);
+        ShowNear();
         RefreshStructures(eye);
     }
 
-    private double Distance(double i, double j, double size = PropCell.Size) => MathUtil.Hypot(
-        Math.Max(Math.Max(i * size - centerX, 0), centerX - (i + 1) * size), Math.Max(Math.Max(j * size - centerZ, 0), centerZ - (j + 1) * size));
+    private void Request(int ci, int cj)
+    {
+        const int n = CellData.ChunkCells;
+        var chunk = new Chunk();
+        chunks[(ci, cj)] = chunk;
+        for (int k = 0; k < n * n; k++)
+        {
+            int slot = k, i = ci * n + k % n, j = cj * n + k / n;
+            builder.Add(Distance(i, j, PropCell.Size) + 150, (w, placement) =>
+            {
+                chunk.Cells[slot] = CellData.Pack(placement.Generate(i, j), w);
+                if (Interlocked.Decrement(ref chunk.Missing) > 0) return;
+                chunk.Merged = MergedCells.From(chunk.Cells!);
+                finished.Enqueue(((ci, cj), chunk));
+            });
+        }
+    }
 
-    private static MultiMesh Many(Node3D parent, float[] buffer, ArrayMesh mesh, Material material, Aabb box)
+    private static (MultiMesh Mesh, MultiMeshInstance3D Node) Many(Node3D parent, float[] buffer, ArrayMesh mesh, Material material, Aabb box)
     {
         var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = buffer.Length / 16 };
         mm.Buffer = buffer;
-        parent.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = material, CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        return mm;
+        var node = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = material, CustomAabb = box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        parent.AddChild(node);
+        return (mm, node);
+    }
+
+    private void Drop(Node3D node)
+    {
+        horizon.Remove(node);
+        node.QueueFree();
+    }
+
+    private void Upload((int, int) key, Chunk chunk)
+    {
+        if (chunks.GetValueOrDefault(key) != chunk) return;
+        foreach (CellData? c in chunk.Cells) field.Add(c!.Cell);
+        MergedCells m = chunk.Merged;
+        var node = new Node3D { Position = new Vector3((float)(key.Item1 * ChunkSize), 0, (float)(key.Item2 * ChunkSize)) };
+        for (int k = 0; k < CellData.FarKinds; k++) if (m.Buffers[k] is { } buffer) Many(node, buffer, farMeshes[k], farMaterials[k], m.Box);
+        if (m.Canopy is not null)
+        {
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, m.Canopy);
+            node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = canopyMaterial, CustomAabb = m.Box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        AddChild(node);
+        chunk.Node = node;
+        horizon.Add(node, new Aabb(node.Position + m.Box.Position, m.Box.Size));
+        // The packed numbers are on the graphics chip now.
+        chunk.Merged = null!;
+        // Its near cells must not wait for the camera to move.
+        Prepare(2);
+        ShowNear();
+    }
+
+    /// <summary>Data of cell (i, j) if its piece is on screen.</summary>
+    private CellData? Loaded(int i, int j)
+    {
+        const int n = CellData.ChunkCells;
+        int ci = (int)Math.Floor(i / (double)n), cj = (int)Math.Floor(j / (double)n);
+        return chunks.TryGetValue((ci, cj), out Chunk? c) && c.Node is not null ? c.Cells[(j - cj * n) * n + i - ci * n] : null;
+    }
+
+    private IEnumerable<(int I, int J, double Distance)> CellsWithin(double reach)
+    {
+        int n = (int)Math.Ceiling(reach / PropCell.Size), ci = (int)Math.Floor(centerX / PropCell.Size), cj = (int)Math.Floor(centerZ / PropCell.Size);
+        for (int j = cj - n; j <= cj + n; j++)
+            for (int i = ci - n; i <= ci + n; i++)
+                if (Distance(i, j, PropCell.Size) is var d && d < reach) yield return (i, j, d);
+    }
+
+    /// <summary>Makes up to `count` detailed cells that will soon be needed, nearest first.</summary>
+    private void Prepare(int count)
+    {
+        foreach (var (i, j, _) in CellsWithin(PrepareReach).Where(c => !near.ContainsKey((c.I, c.J)) && Loaded(c.I, c.J) is not null).OrderBy(c => c.Distance).Take(count).ToList()) near[(i, j)] = MakeNear(i, j, Loaded(i, j)!);
+    }
+
+    private NearCell MakeNear(int i, int j, CellData data)
+    {
+        var cell = new NearCell { Data = data, Node = new Node3D { Position = new Vector3((float)(i * PropCell.Size), 0, (float)(j * PropCell.Size)), Visible = false } };
+        float half = (float)PropCell.Size / 2;
+        Aabb whole = data.Box;
+        for (int q = 0; q < 4; q++)
+        {
+            var box = new Aabb(new Vector3((q & 1) * half - 15, whole.Position.Y, (q >> 1) * half - 15), new Vector3(half + 30, whole.Size.Y, half + 30));
+            for (int k = 0; k < CellData.TreeKinds; k++) if (data.Trees[q, k] is { } trees) cell.Parts.Add((Many(cell.Node, trees, Trees(k)[2], leaves, box).Mesh, k, q));
+        }
+        if (data.Rocks is { } stones) cell.Rocks = Many(cell.Node, stones, rocks[1], rockMaterial, whole).Mesh;
+        if (data.Shadows is { } shade)
+        {
+            MultiMeshInstance3D node = Many(cell.Node, shade, shadowMesh, shadowMaterial, whole.Grow(20)).Node;
+            node.Name = "Shadows";
+            node.Visible = shadowsVisible;
+        }
+        AddChild(cell.Node);
+        horizon.Add(cell.Node, new Aabb(cell.Node.Position + whole.Position, whole.Size));
+        return cell;
     }
 
     private ArrayMesh[] Trees(int kind) => kind == 0 ? conifers : broadleaves;
 
-    private void Upload(CellData data)
+    /// <summary>Shows the detailed cells and tells the merged pieces to leave exactly those out.</summary>
+    private void ShowNear()
     {
-        PropCell cell = data.Cell;
-        field.Add(cell);
-        var key = (cell.CellX, cell.CellZ);
-        if (!cells.TryGetValue(key, out CellView? old) || old is not null) return;
-        var view = new CellView { Data = data, Node = new Node3D { Position = new Vector3((float)(cell.CellX * PropCell.Size), 0, (float)(cell.CellZ * PropCell.Size)) }, Far = new Node3D() };
-        view.Node.AddChild(view.Far);
-        for (int k = 0; k < CellData.FixedKinds; k++)
+        foreach (var (key, cell) in near.ToList())
         {
-            if (data.Fixed[k] is not { } buffer) continue;
-            MultiMesh mm = Many(view.Node, buffer, fixedMeshes[k], fixedMaterials[k], data.Box);
-            if (k == 0) view.Rocks = mm;
+            double d = Distance(key.Item1, key.Item2, PropCell.Size);
+            if (d > PrepareReach + 150 || Loaded(key.Item1, key.Item2) is null)
+            {
+                Drop(cell.Node);
+                near.Remove(key);
+                continue;
+            }
+            bool show = d < NearReach;
+            if (cell.Node.Visible != show) cell.Node.Visible = show;
+            if (show) SetDetail(key.Item1, key.Item2, cell, d);
         }
-        for (int k = 0; k < CellData.TreeKinds; k++) if (data.Far[k] is { } trees) Many(view.Far, trees, Trees(k)[2], Leaves, data.Box);
-        if (data.Canopy is not null)
+        foreach (var (i, j, _) in CellsWithin(NearReach))
         {
-            var mesh = new ArrayMesh();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, data.Canopy);
-            view.Node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = canopyMaterial, CustomAabb = data.Box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            // Normally prepared long before; this is for sudden jumps such as a respawn.
+            if (near.ContainsKey((i, j)) || Loaded(i, j) is not { } data) continue;
+            NearCell cell = near[(i, j)] = MakeNear(i, j, data);
+            cell.Node.Visible = true;
+            SetDetail(i, j, cell, Distance(i, j, PropCell.Size));
         }
-        if (data.Shadows is { } shade)
-        {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = shadowMesh, InstanceCount = shade.Length / 16 };
-            mm.Buffer = shade;
-            var node = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = shadowMaterial, CustomAabb = data.Box.Grow(20), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = ShadowReach + (float)PropCell.Size };
-            view.Node.AddChild(node);
-            shadowNodes.RemoveAll(s => !IsInstanceValid(s));
-            shadowNodes.Add(node);
-        }
-        AddChild(view.Node);
-        cells[key] = view;
-        SetDetail(view, Distance(cell.CellX, cell.CellZ));
+        var around = new Vector3((float)centerX, (float)centerZ, (float)NearReach);
+        foreach (ShaderMaterial m in leavingOut) m.SetShaderParameter("leave_out", around);
     }
 
-    private void SetDetail(CellView view, double distance)
+    private void SetDetail(int i, int j, NearCell cell, double distance)
     {
-        PropCell cell = view.Data.Cell;
-        if (view.Rocks is not null)
+        if (cell.Rocks is not null)
         {
-            ArrayMesh wanted = rocks[distance < 240 ? 0 : distance < 900 ? 1 : 2];
-            if (view.Rocks.Mesh != wanted) view.Rocks.Mesh = wanted;
-        }
-        // A little slack, so that a cell on the border does not switch back and forth.
-        if (view.Near is null ? distance >= NearTrees : distance > NearTrees + 120)
-        {
-            if (view.Near is null) return;
-            view.Near.QueueFree();
-            view.Near = null;
-            view.Parts.Clear();
-            view.Far.Visible = true;
-            return;
-        }
-        if (view.Near is null)
-        {
-            view.Near = new Node3D();
-            view.Node.AddChild(view.Near);
-            float half = (float)PropCell.Size / 2;
-            for (int q = 0; q < 4; q++)
-            {
-                view.Detail[q] = -1;
-                Aabb whole = view.Data.Box;
-                var box = new Aabb(new Vector3((q & 1) * half - 15, whole.Position.Y, (q >> 1) * half - 15), new Vector3(half + 30, whole.Size.Y, half + 30));
-                for (int k = 0; k < CellData.TreeKinds; k++) if (view.Data.Near[q, k] is { } trees) view.Parts.Add((Many(view.Near, trees, Trees(k)[2], Leaves, box), k, q));
-            }
-            view.Far.Visible = false;
+            ArrayMesh wanted = rocks[distance < 240 ? 0 : 1];
+            if (cell.Rocks.Mesh != wanted) cell.Rocks.Mesh = wanted;
         }
         for (int q = 0; q < 4; q++)
         {
-            double d = Distance(cell.CellX * 2 + (q & 1), cell.CellZ * 2 + (q >> 1), PropCell.Size / 2);
+            double d = Distance(i * 2 + (q & 1), j * 2 + (q >> 1), PropCell.Size / 2);
             int detail = d < DetailLimits[0] ? 0 : d < DetailLimits[1] ? 1 : 2;
-            if (detail == view.Detail[q]) continue;
-            view.Detail[q] = detail;
-            foreach (var (mesh, kind, quarter) in view.Parts) if (quarter == q) mesh.Mesh = Trees(kind)[detail];
+            if (detail == cell.Detail[q]) continue;
+            cell.Detail[q] = detail;
+            foreach (var (mesh, kind, quarter) in cell.Parts) if (quarter == q) mesh.Mesh = Trees(kind)[detail];
         }
     }
 

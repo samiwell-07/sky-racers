@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, fog_disabled;
 
 #include "air.gdshaderinc"
+#include "leave_out.gdshaderinc"
 
 // Rocks, concrete, stone and roofs: a flat color, with a photo's texture on top.
 uniform sampler2DArray ground_color : source_color, filter_linear_mipmap, repeat_enable;
@@ -14,6 +15,7 @@ varying vec3 world_normal;
 varying float lit;
 
 void vertex() {
+	VERTEX *= kept(MODEL_MATRIX[3].xyz);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	lit = sun_visible(world_pos + vec3(0.0, 6.0, 0.0));

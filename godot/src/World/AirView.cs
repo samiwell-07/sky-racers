@@ -205,7 +205,8 @@ public sealed partial class AirView : Node3D
         askedX = eye.X;
         askedZ = eye.Z;
         double x0 = Math.Floor((eye.X - ShadeWidth / 2) / cell) * cell, z0 = Math.Floor((eye.Z - ShadeWidth / 2) / cell) * cell;
-        var heights = new float[ShadeCells * ShadeCells];
+        // The same map twice: with skyscrapers for shadows, without them for hiding what is behind hills.
+        float[] heights = new float[ShadeCells * ShadeCells], bare = new float[ShadeCells * ShadeCells];
         int id = ++request, rows = 16, left = ShadeCells / rows;
         for (int part = 0; part < ShadeCells / rows; part++)
         {
@@ -218,7 +219,7 @@ public sealed partial class AirView : Node3D
                     for (int i = 0; i < ShadeCells; i++)
                     {
                         double x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell;
-                        heights[j * ShadeCells + i] = (float)Math.Max(world.HeightAt(x, z), world.WaterLevelAt(x, z));
+                        heights[j * ShadeCells + i] = bare[j * ShadeCells + i] = (float)Math.Max(world.HeightAt(x, z), world.WaterLevelAt(x, z));
                     }
                 }
                 // Skyscrapers throw shadows like mountains do.
@@ -231,14 +232,18 @@ public sealed partial class AirView : Node3D
                         heights[row * ShadeCells + column] = Math.Max(heights[row * ShadeCells + column], (float)(c.GroundY + b.Height * (b.Shape == BuildingShape.Taper ? 0.8 : 1)));
                     }
                 }
-                if (System.Threading.Interlocked.Decrement(ref left) == 0) Callable.From(() => Received(id, heights, x0, z0)).CallDeferred();
+                if (System.Threading.Interlocked.Decrement(ref left) == 0) Callable.From(() => Received(id, heights, bare, x0, z0)).CallDeferred();
             });
         }
     }
 
-    private void Received(int id, float[] heights, double x0, double z0)
+    /// <summary>Told about each new height map: heights, points per side, their spacing, and the corner.</summary>
+    public Action<float[], int, double, double, double>? GroundMapped { get; set; }
+
+    private void Received(int id, float[] heights, float[] bare, double x0, double z0)
     {
         if (id != request) return;
+        GroundMapped?.Invoke(bare, ShadeCells, ShadeWidth / ShadeCells, x0, z0);
         ground = heights;
         groundX = x0;
         groundZ = z0;

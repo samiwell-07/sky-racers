@@ -23,6 +23,7 @@ public sealed partial class WorldView : Node3D
         builder = new WorldBuilder(spec, Math.Max(2, System.Environment.ProcessorCount - 3));
         Air = new AirView(builder);
         AddChild(Air);
+        Air.GroundMapped = Horizon.SetGround;
         Texture photos = GD.Load<Texture>("res://assets/textures/ground_color.webp");
         ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/ground.gdshader") };
         ground.SetShaderParameter("ground_color", photos);
@@ -31,9 +32,9 @@ public sealed partial class WorldView : Node3D
         ground.SetShaderParameter("crown_map", Noise.Crowns);
         water = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
         water.SetShaderParameter("wave_map", Noise.Waves);
-        Terrain = new TerrainView(builder, Air.Register(ground), Air.Register(water));
+        Terrain = new TerrainView(builder, Horizon, Air.Register(ground), Air.Register(water));
         AddChild(Terrain);
-        Trees = new PropView(builder, World, Props, Air, photos);
+        Trees = new PropView(builder, World, Props, Air, Horizon, photos);
         Trees.Tell(ground);
         AddChild(Trees);
         AddChild(runway = Runway());
@@ -41,6 +42,7 @@ public sealed partial class WorldView : Node3D
 
     private readonly Node3D runway;
     public bool RunwayVisible { set => runway.Visible = value; }
+    public Horizon Horizon { get; } = new();
     public IWorld World { get; }
     public HeightField Ground { get; }
     public PropField Props { get; }
@@ -61,6 +63,7 @@ public sealed partial class WorldView : Node3D
         Trees.Refresh(eye, time);
         if (eye.DistanceTo(streetsAt) > 300) Streets(eye);
         Air.Follow(eye);
+        Horizon.Refresh(eye);
     }
 
     /// <summary>Tells the ground where the four nearest cities are; it draws their streets itself.</summary>
