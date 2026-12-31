@@ -48,6 +48,8 @@ public sealed partial class Controls : Node
     private readonly HashSet<GameAction> held = new(), pressed = new();
     private double keyPitch, keyRoll, mousePitch, mouseRoll, wheel;
     private Vector2 look;
+    /// <summary>As far as a strapped-in pilot can look around: 120 degrees to each side.</summary>
+    private const float Shoulder = 2.09f;
     private double resting;
     private float behind;
     private Action<Key>? captureKey;
@@ -159,7 +161,7 @@ public sealed partial class Controls : Node
             else
             {
                 resting = 0;
-                look = new Vector2(Math.Clamp(look.X - m.Relative.X * 0.0022f, -2.5f, 2.5f), Math.Clamp(look.Y - m.Relative.Y * 0.0022f, -1.0f, 1.2f));
+                look = new Vector2(Math.Clamp(look.X - m.Relative.X * 0.0022f, -Shoulder, Shoulder), Math.Clamp(look.Y - m.Relative.Y * 0.0022f, -1.0f, 1.2f));
             }
         }
         if (e is InputEventMouseButton { Pressed: true } w && Flying)
@@ -200,9 +202,9 @@ public sealed partial class Controls : Node
         double spring = Math.Exp(-2.5 * dt);
         mousePitch *= spring;
         mouseRoll *= spring;
-        // The head stays where you turned it, and only drifts back to the front once the mouse has rested for a while.
+        // The head stays where you turned it while the mouse moves, and goes back to the front soon after it rests.
         resting += dt;
-        if (!settings.MouseFlight) look *= (float)Math.Exp(-0.55 * MathUtil.Smoothstep(1.5, 4.5, resting) * dt);
+        if (!settings.MouseFlight) look *= (float)Math.Exp(-1.1 * MathUtil.Smoothstep(0.6, 1.4, resting) * dt);
         // Looking over the shoulder takes a moment, there and back.
         behind = Mathf.MoveToward(behind, Held(GameAction.LookBack) ? 1 : 0, (float)dt * 2.6f);
     }
@@ -235,7 +237,8 @@ public sealed partial class Controls : Node
         get
         {
             var stick = new Vector2((float)-Curve(PadAxis(JoyAxis.RightX)) * 2.2f, (float)-Curve(PadAxis(JoyAxis.RightY)) * 0.9f);
-            return (look + stick).Lerp(new Vector2(2.6f, 0.1f), Mathf.SmoothStep(0, 1, behind));
+            Vector2 to = (look + stick).Lerp(new Vector2(Shoulder, 0.1f), Mathf.SmoothStep(0, 1, behind));
+            return to with { X = Math.Clamp(to.X, -Shoulder, Shoulder) };
         }
     }
 

@@ -529,7 +529,7 @@ public sealed partial class Game : Node3D
         // the seat and the jet itself, from cameras all around it. On the ground it stays off.
         Vector2 look = scriptedLook ?? controls.Look;
         bool flying = inside && !wheels.Grounded && agl > jet.GearHeight + 4;
-        float away = flying ? (float)Math.Max(MathUtil.Smoothstep(0.32, 0.62, Math.Abs(look.X)), MathUtil.Smoothstep(0.70, 0.95, Math.Abs(look.Y))) : 0;
+        float away = flying ? (float)Math.Max(MathUtil.Smoothstep(0.75, 1.10, Math.Abs(look.X)), MathUtil.Smoothstep(0.80, 1.05, Math.Abs(look.Y))) : 0;
         helmet = Mathf.MoveToward(helmet, away, (float)dt * 3.5f);
         jetView.SetHelmet(inside ? helmet : 0);
         post.Helmet = inside ? helmet : 0;

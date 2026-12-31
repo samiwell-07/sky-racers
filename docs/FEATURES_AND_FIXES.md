@@ -33,15 +33,15 @@ tested on its own.
 | G-01 | Project setup: Godot project, core code, tests, reference data exported from the web version | Copilot | Done | - | `godot/`, `godot-tests/` | The project opens, runs an empty scene, and the tests run |
 | G-02 | Worlds: noise, Classic Canyon, seeded worlds, roads and cities, prop placement | Copilot | Done | G-01 | `godot/core/World/`, `godot/core/Props/` | Heights, water and props match the web version's reference data |
 | G-03 | Flight: physics, runway handling, collision, damage, AI pilots | Copilot | Claimed | G-01 | `godot/core/Flight/`, `godot/core/Ai/` | Same controls give the same flight path as the web version |
-| G-04 | Racing: courses, course generator, progress, splits, ghosts, records | - | Open | G-02, G-03 | `godot/core/Race/` | The same seed gives the same course as the web version |
-| G-05 | Combat: gun, missiles, flares, pickups, dogfight rules | - | Open | G-03 | `godot/core/Combat/` | The web version's combat rules pass as tests |
+| G-04 | Racing: courses, course generator, progress, splits, ghosts, records | Copilot | Claimed | G-02, G-03 | `godot/core/Race/` | The same seed gives the same course as the web version |
+| G-05 | Combat: gun, missiles, flares, pickups, dogfight rules | Copilot | Claimed | G-03 | `godot/core/Combat/` | The web version's combat rules pass as tests |
 | G-06 | Drawing the world: terrain streaming, water, trees, buildings, bridges | Copilot | Claimed | G-02 | `godot/src/World/` | You can fly over both worlds with no holes or long stalls |
 | G-07 | Jets: five models, wraps, moving parts, flames, trails, explosions | Copilot | Claimed | G-03 | `godot/src/Jets/` | All five jets look right and every moving part works |
 | G-08 | Cameras, settings, keyboard, mouse, controller and HOTAS | Copilot | Claimed | G-03 | `godot/src/Input/`, `godot/src/Camera/` | Every action can be used and rebound; settings survive a restart |
 | G-09 | HUD, cockpit panel, radar, gate arrow | Copilot | Claimed | G-08 | `godot/src/Hud/` | Shows everything the web HUD shows |
 | G-10 | Menus, hangar, free flight, race, flight school and practice screens | Copilot | Claimed | G-04, G-07, G-08 | `godot/src/Menu/` | Every single-player mode can be started, finished and left |
 | G-11 | Sound: engine, wind, warnings, effects | Copilot | Done | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
-| G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
+| G-12 | Multiplayer: lobbies, race, free flight, dogfight | Copilot | Claimed | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
 | G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
 | G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Done | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
 
