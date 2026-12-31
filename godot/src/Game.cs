@@ -578,6 +578,7 @@ public sealed partial class Game : Node3D
     // ------------------------------------------------------------------ behind the main menu
 
     private const double FlyoverRadius = 1100, FlyoverSpeed = 118;
+    private float flyoverShift = -5.2f;
 
     /// <summary>One height at which a circle around the start clears every hill.</summary>
     private double FlyoverHeight()
@@ -611,7 +612,10 @@ public sealed partial class Game : Node3D
         var level = new Basis(Vector3.Up, (float)(a - Math.PI / 2));
         Vector3 offset = level * new Vector3((float)(Math.Sin(turn) * Math.Cos(lift)), (float)Math.Sin(lift), (float)(Math.Cos(turn) * Math.Cos(lift))) * (10 + jetView.Model.Size.Z * 0.88f);
         view.Camera.Fov = 42;
-        view.Camera.HOffset = -5.2f;
+        // Keeps the jet in the free part of the picture, beside the menu.
+        float aside = menus.Current is Screen.Settings or Screen.FreeFlight ? 0.31f : 0.20f;
+        flyoverShift = Mathf.Lerp(flyoverShift, -aside * offset.Length(), (float)MathUtil.DampFactor(4, dt));
+        view.Camera.HOffset = flyoverShift;
         view.Camera.LookAtFromPosition(pose.Origin + offset, pose.Origin + Vector3.Up * 0.6f, Vector3.Up);
         weather.Tick(dt);
         post.SharpDistance = 60;
