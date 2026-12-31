@@ -52,8 +52,8 @@ public sealed class Horizon
         items.RemoveAt(items.Count - 1);
     }
 
-    /// <summary>A new map of ground heights, `n` by `n` points `step` meters apart from (x, z) on.</summary>
-    public void SetGround(float[] heights, int n, double step, double x, double z)
+    /// <summary>The lowest ground around each of `n` by `n` points. Can run on any thread.</summary>
+    public static float[] Lowest(float[] heights, int n)
     {
         var next = new float[n * n];
         for (int j = 0; j < n; j++)
@@ -66,8 +66,11 @@ public sealed class Horizon
                 next[j * n + i] = v;
             }
         }
-        (low, size, cell, x0, z0) = (next, n, step, x, z);
+        return next;
     }
+
+    /// <summary>A new map from <see cref="Lowest"/>: points `step` meters apart from (x, z) on.</summary>
+    public void SetGround(float[] lowest, int n, double step, double x, double z) => (low, size, cell, x0, z0) = (lowest, n, step, x, z);
 
     public void Forget() => low = null;
 

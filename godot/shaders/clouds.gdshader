@@ -11,7 +11,8 @@ uniform mat3 facing;
 uniform vec2 spread = vec2(1.0);
 uniform vec3 sun_dir;
 uniform float cover = 0.45;
-uniform vec2 drift;
+uniform vec2 cloud_speed;
+#define drift (cloud_speed * TIME)
 uniform float bottom = 1250.0;
 uniform float top = 2500.0;
 uniform int steps = 26;

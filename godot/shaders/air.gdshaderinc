@@ -47,14 +47,15 @@ vec3 haze_color(vec3 eye, vec3 pos) {
 // Clouds: the same noise and formula as clouds.gdshader, so shadows lie under their clouds.
 uniform sampler2D cloud_map : filter_linear_mipmap, repeat_enable;
 uniform float cloud_cover = 0.0;
-uniform vec2 cloud_drift = vec2(0.0);
+// Meters per second; the clock does the rest, so that nothing has to be sent every frame.
+uniform vec2 cloud_speed = vec2(0.0);
 
 float cloud_shadow(vec3 pos) {
 	if (cloud_cover < 0.02) {
 		return 1.0;
 	}
 	vec2 p = pos.xz + sun_dir.xz / max(sun_dir.y, 0.12) * max(1500.0 - pos.y, 0.0);
-	vec2 q = (p + cloud_drift) / 15000.0;
+	vec2 q = (p + cloud_speed * TIME) / 15000.0;
 	float n = textureLod(cloud_map, q, 0.0).r * 0.62 + textureLod(cloud_map, q * 3.1 + 0.2, 1.0).g * 0.38;
 	float c = smoothstep(1.0 - cloud_cover * 1.05, 1.0 - cloud_cover * 1.05 + 0.3, n + 0.12);
 	return 1.0 - smoothstep(0.25, 0.95, c) * 0.72;

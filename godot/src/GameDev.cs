@@ -20,6 +20,7 @@ namespace SkyRacers;
 ///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --wind, --blur, --quality, --smooth fps   set the scene
 ///   --river height, --city height [--out radii], --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
+///   --hitches ms                       with --shot: say what the game did in frames slower than this
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
 ///   --stick pitch,roll,throttle, --look yaw,pitch, --gear t, --lamps t   fly it
 ///   --crash t, --scrape t, --hurt t   break it
@@ -174,6 +175,9 @@ public sealed partial class Game
             if (before < when + 0.12 && flown >= when + 0.12) Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
         }
         if (!options.TryGetValue("shot", out string? path)) return;
+        Clockwork.On = options.ContainsKey("hitches");
+        if (Clockwork.On) RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
+        if (Clockwork.On && flown > 1.5 && Clockwork.Frame(dt * 1000, Number("hitches", 45)) is { } slow) GD.Print($"HITCH {flown:0.0} s, {slow} | drawing: processor {RenderingServer.ViewportGetMeasuredRenderTimeCpu(GetViewport().GetViewportRid()) + RenderingServer.GetFrameSetupTimeCpu():0.0}, graphics {RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid()):0.0} ms");
         if (recorder is not null && !recorder.IsRecordingActive() && flown > 0.01) recorder.SetRecordingActive(true);
         if (flown > 0.5)
         {
@@ -186,8 +190,10 @@ public sealed partial class Game
         GD.Print($"SHOT at {time:0.0} s, {data.KmH:0} km/h, {data.G:0.0} G, {world.Terrain.DrawnTiles} tiles, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles, {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draws" + (frames > 5 ? $", average {busy / frames * 1000:0.0} ms, slowest {slowest * 1000:0.0} ms" : ""));
         // Several times make several pictures: name.png, name-1.png, ...
         GetViewport().GetTexture().GetImage().SavePng(taken == 0 ? path : path.Replace(".png", $"-{taken}.png"));
+        if (options.ContainsKey("census")) GD.Print($"PRINT memory: C# {GC.GetTotalMemory(true) / 1048576} MB kept, {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576} MB reserved; engine {Performance.GetMonitor(Performance.Monitor.MemoryStatic) / 1048576:0} MB; graphics {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB, of it textures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0} MB, meshes {Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed) / 1048576:0} MB; whole program {System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 / 1048576} MB");
         if (options.ContainsKey("census")) GD.Print($"PRINT {life.Census()}");
         if (++taken < times.Length) return;
+        if (Clockwork.On) GD.Print($"PRINT slow frames: {Clockwork.Summary()}");
         if (recorder is not null) recorder.GetRecording().SaveToWav(options["record"]);
         GetTree().Quit();
     }

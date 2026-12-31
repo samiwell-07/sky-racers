@@ -93,18 +93,28 @@ public sealed partial class WorldView : Node3D
     /// <param name="toward">Direction it blows to: degrees, 0 = north, 90 = east.</param>
     public void Refresh(Vector3 eye, double wind, double toward, double dt)
     {
+        long t = Clockwork.Start();
         MakeSea(wind);
+        Clockwork.Stop("sea", t);
         double angle = toward * MathUtil.Deg2Rad;
         water.SetShaderParameter("wind_dir", new Vector2((float)Math.Sin(angle), (float)-Math.Cos(angle)));
         time = (time + dt) % 3600;
         water.SetShaderParameter("now", (float)time);
         water.SetShaderParameter("wave_strength", (float)(0.45 + Math.Min(1, wind / 16) * 0.85));
+        t = Clockwork.Start();
         Terrain.Refresh(eye);
+        Clockwork.Stop("terrain", t);
         Air.SetView((float)Terrain.ViewDistance);
+        t = Clockwork.Start();
         Trees.Refresh(eye, time);
+        Clockwork.Stop("trees", t);
+        t = Clockwork.Start();
         if (eye.DistanceTo(streetsAt) > 300) Streets(eye);
+        Clockwork.Stop("streets", t);
+        t = Clockwork.Start();
         Air.Follow(eye);
         Horizon.Refresh(eye);
+        Clockwork.Stop("horizon", t);
     }
 
     /// <summary>Tells the ground where the four nearest cities are; it draws their streets itself.</summary>

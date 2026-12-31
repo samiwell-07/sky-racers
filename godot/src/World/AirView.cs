@@ -62,6 +62,8 @@ public sealed partial class AirView : Node3D
     }
 
     public Godot.Environment Environment { get; }
+    /// <summary>How many materials follow the time of day.</summary>
+    public int MaterialCount => materials.Count;
     /// <summary>Unit direction toward the sun.</summary>
     public Vector3 SunDirection { get; private set; } = Vector3.Up;
     public Vector3 SunLight => sunLight;
@@ -91,8 +93,9 @@ public sealed partial class AirView : Node3D
         m.SetShaderParameter("haze_density", 0.00013f * haze);
         m.SetShaderParameter("cloud_map", Noise.Texture);
         m.SetShaderParameter("cloud_cover", cloudCover);
-        m.SetShaderParameter("lamps", lamps);
+        m.SetShaderParameter("cloud_speed", cloudSpeed);
         m.SetShaderParameter("view_limit", viewLimit);
+        m.SetShaderParameter("lamps", lamps);
         if (hallPower <= 0) return;
         m.SetShaderParameter("indoor", 1f);
         m.SetShaderParameter("hall_axis", hallDoor);
@@ -116,24 +119,29 @@ public sealed partial class AirView : Node3D
     private float haze = 1, cloudCover;
 
     private float viewLimit = 24000;
+    private Vector2 cloudSpeed;
 
     /// <summary>Tells every shader where the drawn world ends, so that it fades out before.</summary>
     public void SetView(float limit)
     {
-        if (Math.Abs(limit - viewLimit) < viewLimit * 0.004f) return;
+        if (Math.Abs(limit - viewLimit) < viewLimit * 0.02f) return;
         viewLimit = limit;
         foreach (ShaderMaterial m in materials) m.SetShaderParameter("view_limit", limit);
     }
 
     /// <summary>Moves the clouds' shadows along with the clouds.</summary>
-    public void SetClouds(float cover, Vector2 drift)
+    /// <param name="cover">How much of the sky they cover.</param>
+    /// <param name="speed">How the pattern moves, in meters per second.</param>
+    public void SetClouds(float cover, Vector2 speed)
     {
         if (Math.Abs(cover - cloudCover) > 0.001f)
         {
             cloudCover = cover;
             foreach (ShaderMaterial m in materials) m.SetShaderParameter("cloud_cover", cover);
         }
-        foreach (ShaderMaterial m in materials) m.SetShaderParameter("cloud_drift", drift);
+        if (speed == cloudSpeed) return;
+        cloudSpeed = speed;
+        foreach (ShaderMaterial m in materials) m.SetShaderParameter("cloud_speed", speed);
     }
 
     /// <summary>Hour 0-24: sunrise about 6, sunset about 18. The sun moves from east (+X) to west (-X).</summary>
@@ -254,30 +262,51 @@ public sealed partial class AirView : Node3D
     private void Received(int id, float[] heights, float[] bare, double x0, double z0)
     {
         if (id != request) return;
-        GroundMapped?.Invoke(bare, ShadeCells, ShadeWidth / ShadeCells, x0, z0);
-        ground = heights;
-        groundX = x0;
-        groundZ = z0;
-        CastShade();
-        foreach (ShaderMaterial m in materials) Apply(m);
+        Vector3 toward = SunDirection;
+        // The long sums happen in the background; only handing over the finished picture has to wait for a frame.
+        Task.Run(() =>
+        {
+            float[] low = Horizon.Lowest(bare, ShadeCells);
+            Image shade = ShadeImage(heights, toward);
+            Callable.From(() =>
+            {
+                if (id != request) return;
+                long t = Clockwork.Start();
+                GroundMapped?.Invoke(low, ShadeCells, ShadeWidth / ShadeCells, x0, z0);
+                ground = heights;
+                groundX = x0;
+                groundZ = z0;
+                if (toward == SunDirection) Show(shade);
+                else CastShade();
+                foreach (ShaderMaterial m in materials) Apply(m);
+                Clockwork.Stop("mountain shadows", t);
+            }).CallDeferred();
+        });
+    }
+
+    private void CastShade() => Show(ShadeImage(ground!, SunDirection));
+
+    private void Show(Image shade)
+    {
+        shadeMap = ImageTexture.CreateFromImage(shade);
+        shadeArea = new Vector3((float)groundX, (float)groundZ, (float)ShadeWidth);
     }
 
     /// <summary>For each point, the height at which the sun clears every mountain in its way.</summary>
-    private void CastShade()
+    private static Image ShadeImage(float[] h, Vector3 toward)
     {
         const int n = ShadeCells;
         const double cell = ShadeWidth / n;
-        float[] h = ground!;
-        double flat = Math.Sqrt(SunDirection.X * SunDirection.X + SunDirection.Z * SunDirection.Z);
+        double flat = Math.Sqrt(toward.X * toward.X + toward.Z * toward.Z);
         var limit = new float[n * n];
         Array.Fill(limit, -1000f);
         if (flat > 0.001)
         {
             // One step toward the sun crosses exactly one row or column, so a single sweep is enough.
-            double ux = SunDirection.X / flat, uz = SunDirection.Z / flat, major = Math.Max(Math.Abs(ux), Math.Abs(uz));
+            double ux = toward.X / flat, uz = toward.Z / flat, major = Math.Max(Math.Abs(ux), Math.Abs(uz));
             ux /= major;
             uz /= major;
-            double fall = Math.Max(SunDirection.Y, 0.01) / flat * cell / major;
+            double fall = Math.Max(toward.Y, 0.01) / flat * cell / major;
             bool byRow = Math.Abs(uz) >= Math.Abs(ux);
             int dir = (byRow ? uz : ux) > 0 ? -1 : 1, start = dir < 0 ? n - 2 : 1;
             for (int a = start; a >= 0 && a < n; a += dir)
@@ -303,8 +332,7 @@ public sealed partial class AirView : Node3D
         var image = Image.CreateFromData(n, n, false, Image.Format.Rgf, Bytes(data));
         // Half floats can be smoothed on every graphics chip.
         image.Convert(Image.Format.Rgh);
-        shadeMap = ImageTexture.CreateFromImage(image);
-        shadeArea = new Vector3((float)groundX, (float)groundZ, (float)ShadeWidth);
+        return image;
     }
 
     /// <summary>1 in sunlight, 0 behind a mountain: for objects lit by Godot's own materials.</summary>

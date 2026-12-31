@@ -14,7 +14,6 @@ public sealed partial class PostView : Node3D
     private readonly SubViewport cloudPort, softPort;
     private readonly ColorRect cloudRect, softRect;
     private readonly MeshInstance3D quad;
-    private Vector2 drift;
     private Vector3 lastEye;
     private bool cut = true;
 
@@ -98,7 +97,6 @@ public sealed partial class PostView : Node3D
     /// <summary>Call after the camera has moved for this frame.</summary>
     public void Refresh(Vector3 wind, double dt)
     {
-        drift -= new Vector2(wind.X, wind.Z) * (float)dt * 1.5f;
         Vector2 size = GetViewport().GetVisibleRect().Size;
         float aspect = size.X / Math.Max(1, size.Y), half = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
         var small = new Vector2I(Math.Max(16, (int)(CloudDetail.Height * aspect)), CloudDetail.Height);
@@ -110,12 +108,13 @@ public sealed partial class PostView : Node3D
         clouds.SetShaderParameter("spread", new Vector2(half * aspect, half));
         clouds.SetShaderParameter("sun_dir", air.SunDirection);
         clouds.SetShaderParameter("cover", Cover);
-        clouds.SetShaderParameter("drift", drift);
+        var speed = new Vector2(-wind.X, -wind.Z) * 1.5f;
+        clouds.SetShaderParameter("cloud_speed", speed);
         clouds.SetShaderParameter("steps", CloudDetail.Steps);
         float reach = 26000 + Math.Clamp(camera.GlobalPosition.Y - 2500, 0, 12000) * 4.5f;
         clouds.SetShaderParameter("reach", reach);
         post.SetShaderParameter("reach", reach);
-        air.SetClouds(Cover, drift);
+        air.SetClouds(Cover, speed);
 
         // Only moving forward blurs: the last position is seen with today's direction, so turning keeps
         // mountains and the horizon sharp. The same at any frame rate: a shutter open for 1/550 s.

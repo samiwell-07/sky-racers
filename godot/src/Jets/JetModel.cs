@@ -37,6 +37,7 @@ public sealed class JetModel
     public float Flex { get; private set; }
     public List<ShaderMaterial> Materials = new();
     public AirView Air = null!;
+    private float sentFlex, sentShare = -1, sentGlow;
     private float sunShare = 1, pitch, roll, sweep;
     /// <summary>1 in the sun, 0 behind a mountain, with a smooth change.</summary>
     public float SunShare => sunShare;
@@ -75,17 +76,26 @@ public sealed class JetModel
         Flex += (bend - Flex) * (float)MathUtil.DampFactor(9, dt);
         float share = 1 / Math.Max(1, WingTip.X * WingTip.X);
         foreach (var (part, y, x) in Carried) part.Position = part.Position with { Y = y + Flex * x * x * share };
-        foreach (ShaderMaterial m in Materials) m.SetShaderParameter("flex", new Vector2(Flex, share));
+        // Each change costs an upload: only what can be seen.
+        if (Math.Abs(Flex - sentFlex) > 0.004f)
+        {
+            sentFlex = Flex;
+            foreach (ShaderMaterial m in Materials) m.SetShaderParameter("flex", new Vector2(Flex, share));
+        }
         if (SwingLeft is not null && SwingRight is not null) (SwingRight.Rotation, SwingLeft.Rotation) = (SwingRight.Rotation with { Z = Flex / WingTip.X }, SwingLeft.Rotation with { Z = -Flex / WingTip.X });
         // Dims smoothly when the jet flies into a mountain's shadow.
         float target = Air.SunVisible(Root.GlobalPosition);
         sunShare += (target - sunShare) * (float)Math.Min(1, dt * 5);
+        if (Math.Abs(sunShare - sentShare) < 0.003f) return;
+        sentShare = sunShare;
         foreach (ShaderMaterial m in Materials) m.SetShaderParameter("sun_share", sunShare);
     }
 
     /// <summary>The afterburner's light on the tail.</summary>
     public void Glow(float power)
     {
+        if (Math.Abs(power - sentGlow) < 0.01f) return;
+        sentGlow = power;
         foreach (ShaderMaterial m in Materials) m.SetShaderParameter("burn", power);
     }
 

@@ -32,3 +32,5 @@ common/physics_interpolation=false
 ; Fastest on the target PC (Intel UHD, 1080p): see section 3 of docs/FEATURES_AND_FIXES.md.
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+; Clouds drift by the shaders' own clock: it must not start over during a flight.
+limits/time/time_rollover_secs=86400.0

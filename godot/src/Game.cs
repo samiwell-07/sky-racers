@@ -345,6 +345,7 @@ public sealed partial class Game : Node3D
         weather.Apply(jet.Flight, world.Collision.AltitudeAboveGround(jet.Position));
         stick = scripted ?? controls.Read();
         if (pilot.Unconscious) stick = default;
+        long started = Clockwork.Start();
         jet.Airbrake = controls.Held(GameAction.Airbrake);
         jet.FixedUpdate(dt, stick);
         GroundEvent ground = wheels.Update(jet, dt);
@@ -356,6 +357,7 @@ public sealed partial class Game : Node3D
             return;
         }
         jet.WorldPoints(points);
+        Clockwork.Stop("physics", started);
         if (jet.Position.Y < world.World.Config.WaterLevel + 45 && life.Hits(ToGodot(jet.Position)))
         {
             Crash(CrashReason.Building);
@@ -416,7 +418,9 @@ public sealed partial class Game : Node3D
                 time += dt;
                 FlyBench();
                 Buttons();
+                long started = Clockwork.Start();
                 Show(dt);
+                Clockwork.Stop("everything per frame", started);
                 pace.Refresh(dt);
                 break;
             case Phase.Paused:
@@ -496,7 +500,9 @@ public sealed partial class Game : Node3D
     {
         FlightTelemetry t = jet.Flight.Telemetry;
         double agl = world.Collision.AltitudeAboveGround(jet.Position);
+        long began0 = Clockwork.Start();
         jetView.Refresh(jet, Engine.GetPhysicsInterpolationFraction(), view.Camera.GlobalPosition, dt);
+        Clockwork.Stop("jet", began0);
         CanopyShape canopy = JetDesign.Get(jet.Definition.Id).Canopy;
         var eye = new Vector3(0, (float)(canopy.Y + canopy.H * 0.62), (float)JetDesign.Get(jet.Definition.Id).Z(canopy.Peak));
         view.Refresh(jetView.Model.Root.GlobalTransform, eye, t, scriptedLook ?? controls.Look, agl, world.Ground.GetSurfaceHeight, time, dt);
@@ -512,8 +518,10 @@ public sealed partial class Game : Node3D
         Contacts();
         if (inside)
         {
+            long began1 = Clockwork.Start();
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
+            Clockwork.Stop("cockpit", began1);
         }
         stirred.Refresh(respawn > 0 ? null : jet.Position, data.Heading, agl, t.Speed, t.Mach, wheels.Grounded, dt);
         Transform3D pose = jetView.Model.Root.GlobalTransform;
@@ -532,7 +540,9 @@ public sealed partial class Game : Node3D
         view.Camera.Near = inside ? 0.4f : 1;
         post.SharpDistance = inside ? 14 : 20 + jetView.Model.Size.Z * 1.3f;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
+        long began = Clockwork.Start();
         life.Refresh(view.Camera.GlobalPosition, respawn > 0 ? null : pose.Origin, dt);
+        Clockwork.Stop("life", began);
         post.Refresh(ToGodot(weather.Wind), dt);
     }
 
