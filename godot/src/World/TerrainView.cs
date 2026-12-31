@@ -82,7 +82,7 @@ public static class GameWorlds
 /// </summary>
 public sealed partial class TerrainView : Node3D
 {
-    private const int CoarsestLevel = 4;
+    private const int CoarsestLevel = 6;
     private const double UploadBudgetMs = 2.5;
 
     private sealed class Tile
@@ -96,22 +96,26 @@ public sealed partial class TerrainView : Node3D
     private readonly ConcurrentQueue<TileData> finished = new();
     private readonly WorldBuilder builder;
     private readonly Horizon horizon;
-    private readonly Material groundMaterial, waterMaterial;
+    private readonly Material groundMaterial, waterMaterial, farMaterial;
     private readonly List<TileKey> stale = new();
     private HashSet<Tile> shown = new(), shownBefore = new();
     private ulong frame;
 
-    public TerrainView(WorldBuilder builder, Horizon horizon, Material ground, Material water)
+    public TerrainView(WorldBuilder builder, Horizon horizon, Material ground, Material water, Material far)
     {
         this.builder = builder;
         this.horizon = horizon;
         groundMaterial = ground;
         waterMaterial = water;
+        farMaterial = far;
         Name = "Terrain";
     }
 
-    /// <summary>How far the ground is drawn.</summary>
-    public double ViewDistance { get; set; } = 15000;
+    /// <summary>How far the ground is drawn near sea level.</summary>
+    public double BaseDistance { get; set; } = 24000;
+    /// <summary>How far it is drawn now: from high up you see much farther.</summary>
+    public double ViewDistance { get; private set; } = 24000;
+    public const double FarthestView = 125000;
     /// <summary>A tile splits when it is nearer than its width times this.</summary>
     public double Detail { get; set; } = 1.15;
     public int DrawnTiles => shown.Count;
@@ -124,6 +128,7 @@ public sealed partial class TerrainView : Node3D
         ulong start = Time.GetTicksUsec();
         while (Time.GetTicksUsec() - start < UploadBudgetMs * 1000 && finished.TryDequeue(out TileData? data)) Upload(data);
 
+        ViewDistance = Math.Min(FarthestView, BaseDistance + Math.Max(0, eye.Y - 400) * 8.5);
         (shown, shownBefore) = (shownBefore, shown);
         shown.Clear();
         Complete = true;
@@ -207,7 +212,7 @@ public sealed partial class TerrainView : Node3D
     private void Upload(TileData data)
     {
         if (!tiles.TryGetValue(data.Key, out Tile? tile)) return;
-        tile.Ground = Instance(data.Key, data.Ground, data.GroundBox, groundMaterial);
+        tile.Ground = Instance(data.Key, data.Ground, data.GroundBox, data.Key.Level >= TileData.FarLevel ? farMaterial : groundMaterial);
         tile.Water = Instance(data.Key, data.Water, data.WaterBox, waterMaterial);
         tile.Ready = true;
         tile.LastUsed = frame;

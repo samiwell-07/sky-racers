@@ -21,6 +21,8 @@ public readonly record struct TileKey(int Level, int X, int Z)
 public sealed class TileData
 {
     public const int Cells = 64;
+    /// <summary>From this level on (seen only from 18 km and more) land and sea are one simple surface.</summary>
+    public const int FarLevel = 4;
     /// <summary>Extra heights around the tile, for normals and shading that match the neighbours.</summary>
     private const int Pad = 3;
 
@@ -75,6 +77,11 @@ public sealed class TileData
                 }
             }
         }
+        if (key.Level >= FarLevel)
+        {
+            data.BuildFar(h, surface, woods, level, m, cell);
+            return data;
+        }
         if (!deep) data.BuildGround(h, surface, woods, level, m, cell, key.Level, sea);
         if (wet) data.BuildWater(h, level, m, cell, sea);
         return data;
@@ -118,6 +125,29 @@ public sealed class TileData
         }
         Ground = Arrays(pos, normal, color, GroundIndex);
         GroundBox = new Aabb(new Vector3(0, (float)lo - drop, 0), new Vector3((float)(cell * Cells), (float)(hi - lo) + drop, (float)(cell * Cells)));
+    }
+
+    /// <summary>Land and sea in one. Color: water; sand above one half, forest below; how open to the sky; depth / 30.</summary>
+    private void BuildFar(double[] h, SurfaceSample[] surface, double[] woods, double[] level, int m, double cell)
+    {
+        // Far away the lower water hides under the land, so heights above it are all that counts.
+        var top = new double[h.Length];
+        for (int k = 0; k < h.Length; k++) top[k] = Math.Max(h[k], double.IsNegativeInfinity(level[k]) ? 0 : level[k]);
+        BuildGround(top, surface, woods, level, m, cell, Key.Level, 0);
+        var color = Ground![(int)Mesh.ArrayType.Color].AsColorArray();
+        const int n = Cells + 1;
+        Color Mixed(int i, int j)
+        {
+            int k = (j + Pad) * m + i + Pad;
+            double depth = level[k] - h[k];
+            return color[j * n + i] with { R = depth > 0 ? 1 : 0, A = (float)Clamp(depth / 30, 0, 1) };
+        }
+        var mixed = new Color[color.Length];
+        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) mixed[j * n + i] = Mixed(i, j);
+        for (int b = 0; b < Cells * 4; b++) mixed[n * n + b] = mixed[Border(b)];
+        Ground[(int)Mesh.ArrayType.Color] = mixed;
+        // The shader lowers far ground because the earth is round.
+        GroundBox = GroundBox.Expand(new Vector3(0, GroundBox.Position.Y - 1400, 0));
     }
 
     /// <summary>Color: depth / 30, how open the water is (1 = sea, small = river), foam near the shore.</summary>

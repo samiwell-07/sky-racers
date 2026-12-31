@@ -13,13 +13,19 @@ uniform float flood = 0.0;
 // How far the pilot's eyes open up for the shade in here.
 uniform float gain = 1.0;
 
+// Drawn as if everything were bigger and farther away: it looks the same, but the camera no longer has
+// to see things a hand away, which would leave no precision for the depth of far mountains.
+const float CLOSE_UP = 5.0;
+
 #define PLACE_IN_COCKPIT(p, n) \
 	if (IN_SHADOW_PASS) { \
 		VERTEX = (VIEW_MATRIX * (to_world * vec4(p, 1.0))).xyz; \
 		NORMAL = normalize(mat3(VIEW_MATRIX) * (mat3(to_world) * (n))); \
+		POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0); \
 	} else { \
 		VERTEX = (to_view * vec4(p, 1.0)).xyz; \
 		NORMAL = normalize(mat3(to_view) * (n)); \
+		POSITION = PROJECTION_MATRIX * vec4(VERTEX * CLOSE_UP, 1.0); \
 	}
 
 // Tilts a normal by a height map h (meters) without texture coordinates.

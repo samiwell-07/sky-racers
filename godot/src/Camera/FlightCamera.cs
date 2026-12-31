@@ -16,7 +16,7 @@ public sealed class FlightCamera
 
     public FlightCamera()
     {
-        Camera = new Camera3D { Near = 0.08f, Far = 24000, Fov = ChaseFov, KeepAspect = Camera3D.KeepAspectEnum.Height };
+        Camera = new Camera3D { Near = 1, Far = 40000, Fov = ChaseFov, KeepAspect = Camera3D.KeepAspectEnum.Height };
     }
 
     public Camera3D Camera { get; }

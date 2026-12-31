@@ -92,6 +92,7 @@ public sealed partial class AirView : Node3D
         m.SetShaderParameter("cloud_map", Noise.Texture);
         m.SetShaderParameter("cloud_cover", cloudCover);
         m.SetShaderParameter("lamps", lamps);
+        m.SetShaderParameter("view_limit", viewLimit);
         if (hallPower <= 0) return;
         m.SetShaderParameter("indoor", 1f);
         m.SetShaderParameter("hall_axis", hallDoor);
@@ -113,6 +114,16 @@ public sealed partial class AirView : Node3D
     private Vector3 hallDoor;
     private float hallPower;
     private float haze = 1, cloudCover;
+
+    private float viewLimit = 24000;
+
+    /// <summary>Tells every shader where the drawn world ends, so that it fades out before.</summary>
+    public void SetView(float limit)
+    {
+        if (Math.Abs(limit - viewLimit) < viewLimit * 0.004f) return;
+        viewLimit = limit;
+        foreach (ShaderMaterial m in materials) m.SetShaderParameter("view_limit", limit);
+    }
 
     /// <summary>Moves the clouds' shadows along with the clouds.</summary>
     public void SetClouds(float cover, Vector2 drift)

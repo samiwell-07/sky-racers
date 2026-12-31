@@ -462,7 +462,9 @@ public sealed partial class Game : Node3D
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;
-        post.SharpDistance = inside ? 4 : 42;
+        view.Camera.Far = (float)world.Terrain.ViewDistance * 1.15f;
+        view.Camera.Near = inside ? 0.4f : 1;
+        post.SharpDistance = inside ? 14 : 20 + jetView.Model.Size.Z * 1.3f;
         world.Refresh(view.Camera.GlobalPosition, weather.Settings.WindSpeed, weather.Settings.WindDirection, dt);
         post.Refresh(ToGodot(weather.Wind), dt);
     }

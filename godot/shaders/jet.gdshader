@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode ambient_light_disabled;
 
 #include "gloss.gdshaderinc"
+#include "close_up.gdshaderinc"
 
 // Painted aircraft skin. Everything is drawn from the position on the jet, so it needs no texture
 // coordinates: camouflage, panel lines, rivets, worn edges, streaks and soot.
@@ -43,6 +44,7 @@ void vertex() {
 	}
 	local_normal = NORMAL;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	CLOSE_UP_POSITION
 }
 
 float line(float v, float width) {

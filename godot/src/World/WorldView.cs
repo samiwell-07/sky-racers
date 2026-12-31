@@ -34,7 +34,9 @@ public sealed partial class WorldView : Node3D
         ground.SetShaderParameter("crown_map", Noise.Crowns);
         water = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
         water.SetShaderParameter("wave_map", Noise.Waves);
-        Terrain = new TerrainView(builder, Horizon, Air.Register(ground), Air.Register(water));
+        var far = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/far.gdshader") };
+        far.SetShaderParameter("noise_map", Noise.Texture);
+        Terrain = new TerrainView(builder, Horizon, Air.Register(ground), Air.Register(water), Air.Register(far));
         AddChild(Terrain);
         Trees = new PropView(builder, World, Props, Air, Horizon, photos);
         Trees.Tell(ground);
@@ -98,6 +100,7 @@ public sealed partial class WorldView : Node3D
         water.SetShaderParameter("now", (float)time);
         water.SetShaderParameter("wave_strength", (float)(0.45 + Math.Min(1, wind / 16) * 0.85));
         Terrain.Refresh(eye);
+        Air.SetView((float)Terrain.ViewDistance);
         Trees.Refresh(eye, time);
         if (eye.DistanceTo(streetsAt) > 300) Streets(eye);
         Air.Follow(eye);

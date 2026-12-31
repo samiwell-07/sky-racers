@@ -24,7 +24,7 @@ uniform float beams = 0.0;
 uniform float lens = 1.0;
 uniform vec3 sun_spot = vec3(0.5, 0.5, -1.0);
 
-const float REACH = 26000.0;
+uniform float reach = 26000.0;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -72,6 +72,21 @@ void fragment() {
 	vec3 world = (INV_VIEW_MATRIX * vec4(view, 1.0)).xyz;
 	vec3 color = textureLod(screen, uv, 0.0).rgb;
 
+	// Smooths edges: where brightness jumps, average along the edge.
+	vec2 px = 1.0 / vec2(textureSize(screen, 0));
+	const vec3 LUMA = vec3(0.3, 0.55, 0.15);
+	float m = dot(color, LUMA), nw = dot(textureLod(screen, uv + vec2(-0.5, -0.5) * px, 0.0).rgb, LUMA), ne = dot(textureLod(screen, uv + vec2(0.5, -0.5) * px, 0.0).rgb, LUMA);
+	float sw = dot(textureLod(screen, uv + vec2(-0.5, 0.5) * px, 0.0).rgb, LUMA), se = dot(textureLod(screen, uv + vec2(0.5, 0.5) * px, 0.0).rgb, LUMA);
+	float least = min(m, min(min(nw, ne), min(sw, se))), most = max(m, max(max(nw, ne), max(sw, se)));
+	if (most - least > max(0.02, most * 0.14)) {
+		vec2 way = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+		way = clamp(way / (min(abs(way.x), abs(way.y)) + most * 0.06), vec2(-3.0), vec2(3.0)) * px;
+		vec3 pair = 0.5 * (textureLod(screen, uv - way * 0.17, 0.0).rgb + textureLod(screen, uv + way * 0.17, 0.0).rgb);
+		vec3 wide = pair * 0.5 + 0.25 * (textureLod(screen, uv - way * 0.5, 0.0).rgb + textureLod(screen, uv + way * 0.5, 0.0).rgb);
+		float w = dot(wide, LUMA);
+		color = w < least || w > most ? pair : wide;
+	}
+
 	float moving = smoothstep(sharp_distance, sharp_distance * 1.6, dist);
 	if (blur > 0.0 && moving > 0.0) {
 		vec4 before = last_view * vec4(world, 1.0);
@@ -93,13 +108,11 @@ void fragment() {
 		}
 	}
 
-	// Four soft samples cover a 4 x 4 block of the small cloud picture, which hides its grain.
-	vec2 texel = 1.0 / vec2(textureSize(cloud_view, 0));
-	vec4 cloud = 0.25 * (textureLod(cloud_view, uv + texel, 0.0) + textureLod(cloud_view, uv - texel, 0.0) + textureLod(cloud_view, uv + vec2(texel.x, -texel.y), 0.0) + textureLod(cloud_view, uv + vec2(-texel.x, texel.y), 0.0));
+	vec4 cloud = textureLod(cloud_view, uv - 0.5 / vec2(textureSize(cloud_view, 0)), 0.0);
 	if (cloud.a > 0.003) {
 		cloud.rgb /= cloud.a;
-		float far = cloud.b * cloud.b * REACH;
-		bool sky = dist > 23000.0;
+		float far = cloud.b * cloud.b * reach;
+		bool sky = textureLod(depth_map, uv, 0.0).r < 0.0000001;
 		float front = sky ? 1.0 : smoothstep(-250.0, 350.0, dist - far);
 		vec3 dir = normalize(world - CAMERA_POSITION_WORLD), at = CAMERA_POSITION_WORLD + dir * far;
 		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95;

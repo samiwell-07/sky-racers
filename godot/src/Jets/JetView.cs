@@ -143,6 +143,7 @@ public sealed partial class JetView : Node3D
         {
             m.SetShaderParameter("cut_at", (eye ?? Vector3.Zero) + new Vector3(0, -0.35f, -0.4f));
             m.SetShaderParameter("cut_half", open ? new Vector3(0.50f, 0.55f, 1.05f) : Vector3.Zero);
+            m.SetShaderParameter("close_up", open ? 5f : 1f);
         }
     }
 

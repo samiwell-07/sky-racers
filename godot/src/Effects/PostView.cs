@@ -11,8 +11,8 @@ public sealed partial class PostView : Node3D
     private readonly AirView air;
     private readonly Camera3D camera;
     private readonly ShaderMaterial post, clouds;
-    private readonly SubViewport cloudPort;
-    private readonly ColorRect cloudRect;
+    private readonly SubViewport cloudPort, softPort;
+    private readonly ColorRect cloudRect, softRect;
     private readonly MeshInstance3D quad;
     private Vector2 drift;
     private Vector3 lastEye;
@@ -29,10 +29,17 @@ public sealed partial class PostView : Node3D
         cloudPort = new SubViewport { Disable3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Size = new Vector2I(480, 270) };
         cloudRect = new ColorRect { Material = clouds };
         cloudPort.AddChild(cloudRect);
-        AddChild(cloudPort);
+        // Inside the other picture, so that it is drawn first.
+        softPort = new SubViewport { Disable3D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Size = cloudPort.Size };
+        var soften = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/soften.gdshader") };
+        softRect = new ColorRect { Material = soften };
+        softPort.AddChild(cloudPort);
+        softPort.AddChild(softRect);
+        AddChild(softPort);
+        soften.SetShaderParameter("picture", cloudPort.GetTexture());
 
         post = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/post.gdshader"), RenderPriority = -100 };
-        post.SetShaderParameter("cloud_view", cloudPort.GetTexture());
+        post.SetShaderParameter("cloud_view", softPort.GetTexture());
         air.Register(post);
         quad = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2), FlipFaces = true }, MaterialOverride = post, ExtraCullMargin = 16384, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         camera.AddChild(quad);
@@ -94,9 +101,9 @@ public sealed partial class PostView : Node3D
         Vector2 size = GetViewport().GetVisibleRect().Size;
         float aspect = size.X / Math.Max(1, size.Y), half = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
         var small = new Vector2I(Math.Max(16, (int)(CloudDetail.Height * aspect)), CloudDetail.Height);
-        if (cloudPort.Size != small) cloudPort.Size = small;
-        cloudRect.Size = small;
-        cloudPort.RenderTargetUpdateMode = Cover > 0.01f ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Once;
+        if (cloudPort.Size != small) cloudPort.Size = softPort.Size = small;
+        cloudRect.Size = softRect.Size = small;
+        cloudPort.RenderTargetUpdateMode = softPort.RenderTargetUpdateMode = Cover > 0.01f ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Once;
         clouds.SetShaderParameter("eye", camera.GlobalPosition);
         clouds.SetShaderParameter("facing", camera.GlobalBasis.Orthonormalized());
         clouds.SetShaderParameter("spread", new Vector2(half * aspect, half));
@@ -104,6 +111,9 @@ public sealed partial class PostView : Node3D
         clouds.SetShaderParameter("cover", Cover);
         clouds.SetShaderParameter("drift", drift);
         clouds.SetShaderParameter("steps", CloudDetail.Steps);
+        float reach = 26000 + Math.Clamp(camera.GlobalPosition.Y - 2500, 0, 12000) * 4.5f;
+        clouds.SetShaderParameter("reach", reach);
+        post.SetShaderParameter("reach", reach);
         air.SetClouds(Cover, drift);
 
         // Only moving forward blurs: the last position is seen with today's direction, so turning keeps

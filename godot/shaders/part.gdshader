@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode ambient_light_disabled;
 
 #include "gloss.gdshaderinc"
+#include "close_up.gdshaderinc"
 
 // A plain part of a jet or cockpit: rubber, dark metal, plastic, cloth. The vertex color tints it (0 to 10, see MeshWriter.WideColors).
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
@@ -21,6 +22,7 @@ void vertex() {
 	local = VERTEX;
 	VERTEX.y += flex.x * VERTEX.x * VERTEX.x * flex.y;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	CLOSE_UP_POSITION
 }
 
 void fragment() {

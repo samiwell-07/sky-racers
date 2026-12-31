@@ -15,6 +15,9 @@ uniform sampler2D shade_map : filter_linear, repeat_disable;
 // xy = corner, z = width in meters (0 = no map yet).
 uniform vec3 shade_area = vec3(0.0);
 
+// Where the drawn world ends: everything fades into the haze before that.
+uniform float view_limit = 24000.0;
+
 // Color of the sky in a direction; below the horizon it stays the horizon's color.
 vec3 air_color(vec3 dir) {
 	float elevation = asin(clamp(dir.y, 0.0, 1.0));
@@ -29,13 +32,15 @@ float haze_amount(vec3 eye, vec3 pos) {
 	vec3 ray = pos - eye;
 	float len = length(ray), k = ray.y / HAZE_HEIGHT;
 	float thin = abs(k) > 0.001 ? (1.0 - exp(-k)) / k : 1.0;
-	return 1.0 - exp(-haze_density * exp(-max(eye.y, 0.0) / HAZE_HEIGHT) * len * thin);
+	float end = smoothstep(view_limit * 0.62, view_limit * 0.97, len);
+	return 1.0 - exp(-haze_density * exp(-max(eye.y, 0.0) / HAZE_HEIGHT) * len * thin) * (1.0 - end * end);
 }
 
 // Haze color toward `pos`.
 vec3 haze_color(vec3 eye, vec3 pos) {
 	vec3 dir = normalize(pos - eye);
-	dir.y = max(dir.y, 0.0) * 0.6 + 0.035;
+	// From high up you look through thin, blue air instead of the dust near the ground.
+	dir.y = max(dir.y, 0.0) * 0.6 + 0.035 + 0.055 * smoothstep(1500.0, 11000.0, eye.y);
 	return air_color(normalize(dir));
 }
 

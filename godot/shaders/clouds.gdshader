@@ -16,7 +16,8 @@ uniform float bottom = 1250.0;
 uniform float top = 2500.0;
 uniform int steps = 26;
 
-const float REACH = 26000.0;
+// How far clouds are drawn; it grows with height.
+uniform float reach = 26000.0;
 
 // How cloudy the sky is above a point; the same formula makes the shadows in air.gdshaderinc.
 float cloudiness(vec2 p) {
@@ -48,16 +49,16 @@ float density(vec3 p, bool fine) {
 void fragment() {
 	vec2 at = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
 	vec3 dir = normalize(facing * vec3(at * spread, -1.0));
-	float t0 = 0.0, t1 = REACH;
+	float t0 = 0.0, t1 = reach;
 	if (abs(dir.y) > 0.0001) {
 		float a = (bottom - eye.y) / dir.y, b = (top - eye.y) / dir.y;
 		t0 = max(min(a, b), 0.0);
-		t1 = min(max(a, b), REACH);
+		t1 = min(max(a, b), reach);
 	} else if (eye.y < bottom || eye.y > top) {
 		t1 = -1.0;
 	}
 	COLOR = vec4(0.0);
-	if (t1 > t0 && t0 < REACH && cover > 0.01) {
+	if (t1 > t0 && t0 < reach && cover > 0.01) {
 		// Each pixel of a 4 x 4 block starts at another depth; post.gdshader averages the block again.
 		vec2 cell = mod(floor(FRAGCOORD.xy), 4.0), low = mod(cell, 2.0), high = floor(cell / 2.0);
 		float jitter = (abs(low.x - low.y) * 8.0 + low.y * 4.0 + abs(high.x - high.y) * 2.0 + high.y + 0.5) / 16.0;
@@ -95,8 +96,8 @@ void fragment() {
 		float alpha = 1.0 - seen;
 		if (alpha > 0.004) {
 			float far = depth / weight;
-			alpha *= 1.0 - smoothstep(REACH * 0.55, REACH * 0.95, far);
-			COLOR = vec4(vec3(clamp(lit / weight * 0.5, 0.0, 1.0), soft / weight, sqrt(far / REACH)) * alpha, alpha);
+			alpha *= 1.0 - smoothstep(reach * 0.55, reach * 0.95, far);
+			COLOR = vec4(vec3(clamp(lit / weight * 0.5, 0.0, 1.0), soft / weight, sqrt(far / reach)) * alpha, alpha);
 		}
 	}
 }

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode ambient_light_disabled, depth_draw_opaque, cull_back;
 
 #include "gloss.gdshaderinc"
+#include "close_up.gdshaderinc"
 
 // Canopy glass: mostly a reflection of the sky, tinted, clearer when looking straight through.
 uniform vec3 tint : source_color = vec3(0.3, 0.24, 0.1);
@@ -11,6 +12,7 @@ varying vec3 world_pos;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	CLOSE_UP_POSITION
 }
 
 void fragment() {

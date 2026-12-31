@@ -40,7 +40,7 @@ tested on its own.
 | G-08 | Cameras, settings, keyboard, mouse, controller and HOTAS | Copilot | Claimed | G-03 | `godot/src/Input/`, `godot/src/Camera/` | Every action can be used and rebound; settings survive a restart |
 | G-09 | HUD, cockpit panel, radar, gate arrow | Copilot | Claimed | G-08 | `godot/src/Hud/` | Shows everything the web HUD shows |
 | G-10 | Menus, hangar, free flight, race, flight school and practice screens | Copilot | Claimed | G-04, G-07, G-08 | `godot/src/Menu/` | Every single-player mode can be started, finished and left |
-| G-11 | Sound: engine, wind, warnings, effects | - | Open | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
+| G-11 | Sound: engine, wind, warnings, effects | Copilot | Claimed | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
 | G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
 | G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
 | G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Done | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
