@@ -43,6 +43,7 @@ tested on its own.
 | G-11 | Sound: engine, wind, warnings, effects | - | Open | G-08 | `godot/src/Audio/` | Every sound in the web version has its equivalent |
 | G-12 | Multiplayer: lobbies, race, free flight, dogfight | - | Open | G-05, G-10 | `godot/src/Net/`, `server/` | Two copies of the game finish a race and a dogfight together |
 | G-13 | Windows build, then retire the web version | - | Open | G-01 to G-12 | whole repo | A friend without Godot can play; the web code goes only once we both agree |
+| G-14 | Real aircraft: every jet flies with the published figures of a real one (mass, thrust, top speed, climb, G limit), and new jets join the hangar | Copilot | Claimed | G-03, G-07 | `godot/core/Flight/`, `godot/src/Jets/` | Tests show each jet reaching its real top speed, climb rate and G limit within a few percent |
 
 ## 2. Visuals
 
@@ -68,6 +69,10 @@ From the "six prompts" reel. Built in Godot only.
 | V-16 | Ray-marched vapor: a cloud over the wings in hard turns and a cone near the speed of sound | Copilot | Done | G-07 | `godot/src/Jets/`, `godot/shaders/` | The vapor has volume from every side, follows G and speed, and costs almost nothing when it is not there |
 | V-17 | Particle simulation: fireball, debris and smoke in a crash, sparks when scraping, smoke from a damaged jet | Copilot | Done | G-07 | `godot/src/Effects/` | Crashes, scrapes and damage can each be told apart by what you see |
 | V-18 | Anamorphic lens: a wide streak and soft reflections when looking toward the sun or bright lamps | Copilot | Done | V-06 | `godot/shaders/` | It shows only for very bright light, hides behind mountains, and can be turned off |
+| V-19 | Better menus, hangar and on-screen instruments | Copilot | Claimed | G-09, G-10 | `godot/src/Menu/`, `godot/src/Hud/` | Every screen shares one clear style and is easy to use with mouse, keyboard and controller |
+| V-20 | 3D models of all jets rebuilt after their real counterparts | Copilot | Claimed | G-14 | `godot/src/Jets/` | Each jet is recognizable from its outline alone and has no holes or odd shading up close |
+| V-21 | More realistic world: ground, coasts, sky and light | Copilot | Claimed | G-06 | `godot/src/World/`, `godot/shaders/` | Side by side pictures of the same places look clearly better |
+| V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Claimed | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.
@@ -85,6 +90,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | P-02 | Frame-time test: the same flight every time, results saved to a file | Copilot | Done | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
 | P-04 | Draw the scenery once per frame: it is drawn a second time only for the sun's shadow map | Copilot | Done | G-06 | `godot/shaders/` | Frame time on the target PC drops and the picture looks the same |
 | P-03 | Low, Medium and High quality levels, measured on the target PC | Copilot | Claimed | P-01, P-02, V-01 to V-06 | `godot/src/` | Each level's frame rate is written down here from a P-02 run |
+| P-05 | Smoother flight: fewer slow frames and more frames per second at Medium | Copilot | Claimed | P-02 | `godot/` | `--bench` on the target PC is clearly faster than on Dec 30, written down here |
 
 ## 4. Fixes
 
@@ -92,7 +98,8 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | --- | --- | --- | --- | --- | --- | --- |
 | F-01 | Hosting a multiplayer game needs Node.js and a terminal | - | Open | G-12 | `godot/src/Net/` | You can host from inside the game |
 | F-02 | River banks look like a zigzag up close | - | Open | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
-| F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | - | Open | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
+| F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
+| F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |
 
 ## 5. Game features
 
