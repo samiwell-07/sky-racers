@@ -13,7 +13,7 @@ public sealed partial class PostView : Node3D
     private readonly ShaderMaterial post, clouds;
     private readonly SubViewport cloudPort, softPort;
     private readonly ColorRect cloudRect, softRect;
-    private readonly MeshInstance3D quad;
+    private readonly MeshInstance3D quad, patch;
     private Vector3 lastEye;
     private bool cut = true;
 
@@ -43,6 +43,9 @@ public sealed partial class PostView : Node3D
         quad = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(2, 2), FlipFaces = true }, MaterialOverride = post, ExtraCullMargin = 16384, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         camera.AddChild(quad);
         quad.Position = new Vector3(0, 0, -1);
+        var depth = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/helmet_depth.gdshader"), RenderPriority = -99 };
+        patch = new MeshInstance3D { Mesh = quad.Mesh, MaterialOverride = depth, ExtraCullMargin = 16384, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Position = quad.Position, Visible = false };
+        camera.AddChild(patch);
     }
 
     /// <summary>Shows the picture as it is, for measuring.</summary>
@@ -70,6 +73,18 @@ public sealed partial class PostView : Node3D
         }
     }
     private float flash;
+    /// <summary>How far the jet's own structure is seen through, 0 to 1.</summary>
+    public float Helmet
+    {
+        set
+        {
+            if (Math.Abs(value - helmet) < 0.0005f) return;
+            helmet = value;
+            post.SetShaderParameter("helmet", value);
+            patch.Visible = value > 0;
+        }
+    }
+    private float helmet;
     public float Blackout { get; set; }
     public float Redout { get; set; }
     /// <summary>Cloud picture height in pixels, and steps along each ray.</summary>
@@ -100,6 +115,7 @@ public sealed partial class PostView : Node3D
     {
         air.Unregister(post);
         quad.QueueFree();
+        patch.QueueFree();
     }
 
     /// <summary>Call when the camera jumps, so that one frame is not smeared.</summary>

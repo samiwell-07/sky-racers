@@ -46,8 +46,10 @@ public sealed partial class Game : Node3D
     private SoundView sound = null!;
     /// <summary>Black for a moment when the scene changes, so that nothing jumps.</summary>
     private ColorRect curtain = null!;
-    private double curtainLeft = 0.6, airborne;
-    private bool startedOnGround;
+    private double curtainLeft = 0.6;
+    private TakeoffCoach coach = null!;
+    /// <summary>How far the pilot sees through the cockpit, 0 to 1.</summary>
+    private float helmet;
     private double scraping;
     private Vector3 wreckAt, wreckCourse;
     private WorldSpec shownWorld;
@@ -155,6 +157,7 @@ public sealed partial class Game : Node3D
             shadow.QueueFree();
         }
         jet = new Aircraft(def);
+        coach = new TakeoffCoach(jet);
         jetView = new JetView(def, settings.Look, world.Air);
         scene!.AddChild(jetView);
         scene.AddChild(shadow = new JetShadow(def.Id, world.Air, world.Ground.GetSurfaceHeight));
@@ -208,7 +211,8 @@ public sealed partial class Game : Node3D
         pace.Reset();
         port.AnisotropicFilteringLevel = settings.Quality switch { Quality.Low => Viewport.AnisotropicFiltering.Disabled, Quality.High => Viewport.AnisotropicFiltering.Anisotropy4X, _ => Viewport.AnisotropicFiltering.Anisotropy2X };
         RenderingServer.DirectionalSoftShadowFilterSetQuality(settings.Quality == Quality.High ? RenderingServer.ShadowQuality.SoftLow : RenderingServer.ShadowQuality.SoftVeryLow);
-        port.Msaa3D = settings.Quality == Quality.High ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        // The final pass smooths edges itself, at a tenth of the price.
+        port.Msaa3D = Viewport.Msaa.Disabled;
         post.CloudDetail = (cloudRows, cloudSteps);
         RenderingServer.DirectionalShadowAtlasSetSize(shadow, true);
         world.Terrain.Detail = detail;
@@ -311,8 +315,8 @@ public sealed partial class Game : Node3D
         var (x, y, z, yaw, ground) = StartPlace();
         jet.Reset(new Vec3(x, y, z), new Quat().SetFromEulerYXZ(0, yaw, 0), ground ? 0 : Number("speed", StartSpeed), ground ? 0 : 0.6, ground);
         wheels.Reset(ground, yaw);
-        startedOnGround = ground;
-        airborne = 0;
+        coach.Start(ground);
+        helmet = 0;
         impacts.Reset();
         pilot.Reset();
         respawn = 0;
@@ -442,18 +446,19 @@ public sealed partial class Game : Node3D
         Develop(dt);
     }
 
-    /// <summary>Talks the pilot through a takeoff, one step at a time.</summary>
-    private string Guide(FlightTelemetry t, double agl, double dt)
+    /// <summary>The words for the takeoff coach's hints.</summary>
+    private string Guide(double agl, double dt)
     {
-        if (!startedOnGround) return "";
         string Key(GameAction a) => controls.PadConnected && Controls.HasButton(a) ? controls.ButtonLabel(a) : controls.KeyLabel(a);
-        if (!wheels.Grounded) airborne += dt;
-        if (airborne > 40) startedOnGround = false;
-        double lift = (jet.Definition.Flight.Real?.StallSpeed ?? 60) * 1.12;
-        if (wheels.Grounded) return airborne > 1 ? "" : jet.Flight.State.Throttle < 0.7 ? $"Hold {Key(GameAction.ThrottleUp)} for full thrust" : t.Speed < lift ? $"Stay straight, and lift off at {lift * 3.6 / 10:0}0 km/h" : $"Now lift the nose gently: {Key(GameAction.NoseUp)}";
-        return jet.GearDown && agl > 12 ? $"Wheels up: {Key(GameAction.Gear)}" : "";
+        return coach.Next(wheels.Grounded, agl, dt) switch
+        {
+            TakeoffHint.FullThrust => $"Hold {Key(GameAction.ThrottleUp)} for full thrust",
+            TakeoffHint.StayStraight => $"Stay straight. Lift the nose at {Math.Round(coach.LiftSpeed * 0.36) * 10:0} km/h",
+            TakeoffHint.LiftNose => $"Now hold {Key(GameAction.NoseUp)} to lift the nose",
+            TakeoffHint.WheelsUp => $"You are flying! Wheels up: {Key(GameAction.Gear)}",
+            _ => "",
+        };
     }
-
     private Hearing Heard(double dt)
     {
         FlightTelemetry t = jet.Flight.Telemetry;
@@ -520,6 +525,14 @@ public sealed partial class Game : Node3D
         if (respawn > 0) view.Watch(wreckAt, wreckCourse, ImpactTracker.RespawnDelay - respawn, world.Ground.GetSurfaceHeight, dt);
         crash.Refresh(dt);
         bool inside = view.View == View.Cockpit && respawn <= 0, pullUp = respawn <= 0 && !wheels.Grounded && world.Collision.TerrainAhead(jet.Position, jet.Flight.State.Velocity, 2.5);
+        // In the air, looking away from the instruments, the helmet shows what is outside: through the walls,
+        // the seat and the jet itself, from cameras all around it. On the ground it stays off.
+        Vector2 look = scriptedLook ?? controls.Look;
+        bool flying = inside && !wheels.Grounded && agl > jet.GearHeight + 4;
+        float away = flying ? (float)Math.Max(MathUtil.Smoothstep(0.32, 0.62, Math.Abs(look.X)), MathUtil.Smoothstep(0.70, 0.95, Math.Abs(look.Y))) : 0;
+        helmet = Mathf.MoveToward(helmet, away, (float)dt * 3.5f);
+        jetView.SetHelmet(inside ? helmet : 0);
+        post.Helmet = inside ? helmet : 0;
         // From the cockpit you see your own wings only over the shoulder.
         jetView.ShowBody = !inside || Math.Abs(view.Head.Basis.GetEuler().Y) > 0.6f;
         jetView.OpenCockpit(inside ? eye : null);
@@ -530,6 +543,7 @@ public sealed partial class Game : Node3D
         if (inside)
         {
             long began1 = Clockwork.Start();
+            cockpit.Helmet = helmet;
             cockpit.WantGear = jet.GearDown;
             cockpit.Refresh(stick, controls.Held(GameAction.Gun), controls.Held(GameAction.Missile), view.Head, view.Cabin, jetView.Model.SunShare, dt);
             cockpit.BlowDrops(t.Speed, dt);
@@ -544,7 +558,7 @@ public sealed partial class Game : Node3D
         post.Heat(jetView.Exhaust, pose * new Vector3(0, 0, jetView.Model.Size.Z * 0.5f + 11), 1.7f, inside || respawn > 0 ? 0 : jetView.Heat);
         hud.InCockpit = view.View == View.Cockpit;
         hud.RespawnIn = respawn;
-        hud.Guide = respawn > 0 ? "" : Guide(t, agl, dt);
+        hud.Guide = respawn > 0 ? "" : Guide(agl, dt);
         pilot.Update(respawn > 0 ? 1 : t.GLoad, dt);
         post.Blackout = (float)pilot.Blackout;
         post.Redout = (float)pilot.Redout;

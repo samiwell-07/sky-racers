@@ -29,6 +29,7 @@ void vertex() {
 }
 
 void fragment() {
+	HELMET_WINDOW
 	bool sleeve = UV.x > 0.5;
 	vec3 a = abs(rest_facing);
 	vec2 q = a.y > 0.55 ? rest.xz : (a.x > a.z ? rest.zy : rest.xy);

@@ -48,6 +48,7 @@ public sealed partial class Game
             new("forest", new Vec3(woods.X, top + 85, woods.Z), 0, View.Chase),
             new("valley", new Vec3(river.X, river.Y + 110, river.Z), river.Yaw * MathUtil.Deg2Rad, View.Chase),
             new("sea", new Vec3(-2400, 60, -3000), 60 * MathUtil.Deg2Rad, View.Chase),
+            new("base", new Vec3(w.Airfield.X, w.Airfield.Height + 12, w.Airfield.Z + 820), 0, View.Chase),
         };
     }
 

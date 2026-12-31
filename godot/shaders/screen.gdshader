@@ -21,6 +21,7 @@ void vertex() {
 }
 
 void fragment() {
+	HELMET_WINDOW
 	vec2 at = vec2(fract(UV.x * 4.0), UV.y);
 	vec3 shown = UV.x < 0.25 ? textureLod(page_0, at, 0.0).rgb : (UV.x < 0.5 ? textureLod(page_1, at, 0.0).rgb : (UV.x < 0.75 ? textureLod(page_2, at, 0.0).rgb : textureLod(page_3, at, 0.0).rgb));
 	shown = pow(shown, vec3(2.2));

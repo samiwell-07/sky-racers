@@ -102,8 +102,18 @@ public sealed partial class CockpitView : Node3D
         return node;
     }
 
-    private float rain;
+    private float rain, helmet;
     private double blown;
+    /// <summary>How far the cockpit is seen through, 0 to 1.</summary>
+    public float Helmet
+    {
+        set
+        {
+            if (Math.Abs(value - helmet) < 0.0005f) return;
+            helmet = value;
+            foreach (ShaderMaterial m in materials) m.SetShaderParameter("helmet", value);
+        }
+    }
     /// <summary>Drops on the canopy: 0 = dry.</summary>
     public float Rain
     {

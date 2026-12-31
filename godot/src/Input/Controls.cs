@@ -48,6 +48,8 @@ public sealed partial class Controls : Node
     private readonly HashSet<GameAction> held = new(), pressed = new();
     private double keyPitch, keyRoll, mousePitch, mouseRoll, wheel;
     private Vector2 look;
+    private double resting;
+    private float behind;
     private Action<Key>? captureKey;
     private Action<int>? captureButton;
 
@@ -124,6 +126,7 @@ public sealed partial class Controls : Node
         pressed.Clear();
         keyPitch = keyRoll = mousePitch = mouseRoll = wheel = 0;
         look = Vector2.Zero;
+        behind = 0;
     }
 
     public override void _Input(InputEvent e)
@@ -153,7 +156,11 @@ public sealed partial class Controls : Node
                 mouseRoll = Math.Clamp(mouseRoll + m.Relative.X * gain, -1, 1);
                 mousePitch = Math.Clamp(mousePitch + (settings.InvertPitch ? -1 : 1) * m.Relative.Y * gain, -1, 1);
             }
-            else look = new Vector2(Math.Clamp(look.X - m.Relative.X * 0.0022f, -2.5f, 2.5f), Math.Clamp(look.Y - m.Relative.Y * 0.0022f, -1.0f, 1.2f));
+            else
+            {
+                resting = 0;
+                look = new Vector2(Math.Clamp(look.X - m.Relative.X * 0.0022f, -2.5f, 2.5f), Math.Clamp(look.Y - m.Relative.Y * 0.0022f, -1.0f, 1.2f));
+            }
         }
         if (e is InputEventMouseButton { Pressed: true } w && Flying)
         {
@@ -193,8 +200,11 @@ public sealed partial class Controls : Node
         double spring = Math.Exp(-2.5 * dt);
         mousePitch *= spring;
         mouseRoll *= spring;
-        // The head turns back to the front on its own.
-        if (!settings.MouseFlight) look *= (float)Math.Exp(-0.9 * dt);
+        // The head stays where you turned it, and only drifts back to the front once the mouse has rested for a while.
+        resting += dt;
+        if (!settings.MouseFlight) look *= (float)Math.Exp(-0.55 * MathUtil.Smoothstep(1.5, 4.5, resting) * dt);
+        // Looking over the shoulder takes a moment, there and back.
+        behind = Mathf.MoveToward(behind, Held(GameAction.LookBack) ? 1 : 0, (float)dt * 2.6f);
     }
 
     private double Curve(double v)
@@ -225,7 +235,7 @@ public sealed partial class Controls : Node
         get
         {
             var stick = new Vector2((float)-Curve(PadAxis(JoyAxis.RightX)) * 2.2f, (float)-Curve(PadAxis(JoyAxis.RightY)) * 0.9f);
-            return Held(GameAction.LookBack) ? new Vector2(2.6f, 0.1f) : look + stick;
+            return (look + stick).Lerp(new Vector2(2.6f, 0.1f), Mathf.SmoothStep(0, 1, behind));
         }
     }
 

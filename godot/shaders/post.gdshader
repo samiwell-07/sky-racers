@@ -32,9 +32,17 @@ void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
 }
 
-vec3 view_position(vec2 uv, mat4 inverse_projection) {
-	vec4 v = inverse_projection * vec4(vec3(uv, texture(depth_map, uv).r) * 2.0 - 1.0, 1.0);
+vec3 view_position(vec2 uv, vec2 depth_at, mat4 inverse_projection) {
+	vec4 v = inverse_projection * vec4(vec3(uv, textureLod(depth_map, depth_at, 0.0).r) * 2.0 - 1.0, 1.0);
 	return v.xyz / v.w;
+}
+
+// How far the jet's own structure is seen through, 0 to 1 (see helmet.gdshaderinc).
+uniform float helmet = 0.0;
+
+// True where a pixel of the jet's structure marks this block of four.
+bool marked(ivec2 block, float near_depth) {
+	return texelFetch(depth_map, clamp(block * 2, ivec2(0), textureSize(depth_map, 0) - 1), 0).r > near_depth;
 }
 
 uniform bool plain = false;
@@ -70,13 +78,39 @@ void fragment() {
 		ALBEDO = textureLod(screen, uv, 0.0).rgb + textureLod(depth_map, uv, 0.0).r * 0.0001;
 	} else {
 	uv = bent(uv, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y);
-	vec3 view = view_position(uv, INV_PROJECTION_MATRIX);
+	// The jet's structure in front of this place, if the helmet looks through it.
+	vec2 size = vec2(textureSize(depth_map, 0)), depth_at = uv;
+	bool structure = false;
+	ivec2 pixel = ivec2(uv * size);
+	if (helmet > 0.0) {
+		vec4 limit = PROJECTION_MATRIX * vec4(0.0, 0.0, -sharp_distance, 1.0);
+		float near_depth = limit.z / limit.w * 0.5 + 0.5;
+		ivec2 block = pixel / 2;
+		structure = marked(block, near_depth) || marked(block + ivec2(1, 0), near_depth) || marked(block - ivec2(1, 0), near_depth) || marked(block + ivec2(0, 1), near_depth) || marked(block - ivec2(0, 1), near_depth);
+		if (structure) {
+			depth_at = (vec2(block * 2) + 1.5) / size;
+		}
+	}
+	vec3 view = view_position(uv, depth_at, INV_PROJECTION_MATRIX);
 	float dist = length(view);
 	vec3 world = (INV_VIEW_MATRIX * vec4(view, 1.0)).xyz;
 	vec3 color = textureLod(screen, uv, 0.0).rgb;
 
 	// Smooths edges: where brightness jumps, average along the edge.
-	if (smooth_edges) {
+	if (structure) {
+		// Fill in what is behind from the pixels around that show it. That makes it a little blurry, as cameras are.
+		vec3 seen = vec3(0.0);
+		float count = 0.0;
+		for (int i = 0; i < 20; i++) {
+			float a = float(i) * 2.39996, r = sqrt((float(i) + 0.6) / 20.0) * 6.4 * size.y / 918.0;
+			ivec2 at = clamp(pixel + ivec2(round(vec2(cos(a), sin(a)) * r)), ivec2(0), ivec2(size) - 1);
+			float free = (at.x & 1) + (at.y & 1) > 0 ? 1.0 : 0.0;
+			seen += texelFetch(screen, at, 0).rgb * free;
+			count += free;
+		}
+		vec3 solid = texelFetch(screen, pixel / 2 * 2, 0).rgb;
+		color = mix(solid, seen / max(count, 1.0), helmet);
+	} else if (smooth_edges) {
 	vec2 px = 1.0 / vec2(textureSize(screen, 0));
 	const vec3 LUMA = vec3(0.3, 0.55, 0.15);
 	float m = dot(color, LUMA), nw = dot(textureLod(screen, uv + vec2(-0.5, -0.5) * px, 0.0).rgb, LUMA), ne = dot(textureLod(screen, uv + vec2(0.5, -0.5) * px, 0.0).rgb, LUMA);
@@ -117,7 +151,7 @@ void fragment() {
 	if (cloud.a > 0.003) {
 		cloud.rgb /= cloud.a;
 		float far = cloud.b * cloud.b * reach;
-		bool sky = textureLod(depth_map, uv, 0.0).r < 0.0000001;
+		bool sky = textureLod(depth_map, depth_at, 0.0).r < 0.0000001;
 		float front = sky ? 1.0 : smoothstep(-250.0, 350.0, dist - far);
 		vec3 dir = normalize(world - CAMERA_POSITION_WORLD), at = CAMERA_POSITION_WORLD + dir * far;
 		vec3 tone = sun_light * cloud.r * 1.25 + sky_light * cloud.g * 0.95 + vec3(0.55, 0.62, 0.85) * flash * (0.25 + cloud.g);
@@ -175,6 +209,7 @@ void fragment() {
 	color *= 1.0 + vec3(0.9, 1.0, 1.25) * flash * 0.9;
 	vec2 c = uv - 0.5;
 	color *= 1.0 - dot(c, c) * vignette * 1.6;
+	color *= 1.0 - helmet * 0.62 * smoothstep(0.22, 0.74, length(c * vec2(1.05, 1.0)));
 	float grey = dot(color, vec3(0.25, 0.6, 0.15));
 	color = max(mix(vec3(grey), color, saturation), vec3(0.0));
 	// Warm light, slightly cool shadows.

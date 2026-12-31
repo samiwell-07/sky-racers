@@ -24,6 +24,7 @@ void vertex() {
 }
 
 void fragment() {
+	HELMET_WINDOW
 	vec3 tint = COLOR.rgb * COLOR.rgb;
 	int stuff = has_art ? 0 : int(UV.y + 0.5);
 	vec3 a = abs(local_facing);

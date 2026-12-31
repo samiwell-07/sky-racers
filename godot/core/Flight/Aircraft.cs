@@ -34,6 +34,8 @@ public sealed class Aircraft
     /// <summary>How many points of the airframe are checked for collisions.</summary>
     public const int PointCount = 12;
     private readonly Vec3[] frame;
+    /// <summary>Its collision points, in the jet's own axes.</summary>
+    public IReadOnlyList<Vec3> Frame => frame;
 
     /// <summary>Wing, stabilizer and fin tips: touching the ground with these is a scrape, not a crash.</summary>
     public static bool IsExtremity(int point) => point is >= 3 and <= 10;

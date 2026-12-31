@@ -135,6 +135,17 @@ public sealed partial class JetView : Node3D
     /// <summary>The whole jet; its trails stay in any case.</summary>
     public bool ShowBody { get => Model.Root.Visible; set => Model.Root.Visible = value; }
 
+    private float helmet;
+
+    /// <summary>How far the pilot sees through the jet, 0 to 1.</summary>
+    public void SetHelmet(float open)
+    {
+        if (Math.Abs(open - helmet) < 0.0005f) return;
+        helmet = open;
+        foreach (ShaderMaterial m in Model.Materials) m.SetShaderParameter("helmet", open);
+        foreach (Node n in Model.Root.GetChildren()) if (n is Label3D number) number.Visible = open <= 0;
+    }
+
     /// <summary>Makes room for the detailed cockpit around the pilot's eyes (jet axes); null closes the jet again.</summary>
     public void OpenCockpit(Vector3? eye)
     {
@@ -216,9 +227,9 @@ public sealed partial class JetView : Node3D
         flame.SetShaderParameter("power", (float)(burn * (1 + spike)));
         Model.Glow((float)(burn * (1 + spike)));
         flame.SetShaderParameter("now", (float)(time % 100));
-        foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03;
+        foreach (Node child in flames.GetChildren()) ((MeshInstance3D)child).Visible = burn > 0.03 && helmet <= 0;
 
-        Model.Strips.Visible = LightsOn && air.Night > 0.25f;
+        Model.Strips.Visible = LightsOn && helmet <= 0 && air.Night > 0.25f;
         float wet = (float)Math.Max(MathUtil.Smoothstep(3.6, 6.5, t.GLoad), MathUtil.Smoothstep(0.16, 0.26, Math.Abs(t.Aoa)) * MathUtil.Smoothstep(80, 140, t.Speed));
         if (dt > 0) Aura?.Refresh(jet, Model.SunShare, dt);
         Transform3D pose = Model.Root.GlobalTransform;
@@ -237,7 +248,7 @@ public sealed partial class JetView : Node3D
 
         foreach (var (light, blinks, phase) in lights)
         {
-            light.Visible = LightsOn && (!blinks || (time * 1.1 + phase * 0.1) % 1 < 0.08);
+            light.Visible = LightsOn && helmet <= 0 && (!blinks || (time * 1.1 + phase * 0.1) % 1 < 0.08);
             // Lamps shrink on screen with distance, but never vanish completely.
             light.PixelSize = 0.012f * Mathf.Clamp(light.GlobalPosition.DistanceTo(eye) / 60, 1, 14);
         }

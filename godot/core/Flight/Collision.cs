@@ -124,6 +124,8 @@ public sealed class GroundHandling
 {
     private readonly RunwayRect runway;
     private double? yaw;
+    private Aircraft? flyingFor;
+    private double flyingSpeed;
 
     public GroundHandling(RunwayRect runway) => this.runway = runway;
 
@@ -139,10 +141,27 @@ public sealed class GroundHandling
 
     public bool IsOverRunway(Vec3 p) => ClassicTerrain.DistanceToRunway(p.X, p.Z, runway, 5) == 0;
 
+    /// <summary>
+    /// Low over the runway the flight computer stops the nose before the tail would touch: a key on a
+    /// keyboard is always a full pull, and a tail strike right after liftoff would end every flight.
+    /// </summary>
+    private void GuardTail(Aircraft jet)
+    {
+        FlightState s = jet.Flight.State;
+        double above = s.Position.Y - jet.GearHeight - runway.Height;
+        if (jet.Flight.Config.Real is null || above > 25 || !IsOverRunway(s.Position)) return;
+        var (pitch, heading, bank) = s.Orientation.ToEulerYXZ();
+        double max = TailRoom.MaxPitch(jet, Math.Max(0, above));
+        if (pitch <= max || Math.Abs(bank) > 1) return;
+        s.Orientation.SetFromEulerYXZ(max, heading, bank);
+        s.PitchRate = Math.Min(s.PitchRate, 0);
+    }
+
     /// <summary>Call after each physics step.</summary>
     public GroundEvent Update(Aircraft jet, double dt)
     {
         FlightState s = jet.Flight.State;
+        GuardTail(jet);
         if (jet.GearDeploy <= 0.98 || !IsOverRunway(s.Position) || s.Position.Y - jet.GearHeight > runway.Height + 0.05)
         {
             Reset(false);
@@ -161,6 +180,17 @@ public sealed class GroundHandling
         bank -= bank * DampFactor(10, dt);
         // The nose wheel keeps the jet level until it is fast enough to lift off.
         pitch = speed < 40 ? 0 : Math.Max(0, pitch);
+        if (jet.Flight.Config.Real is not null)
+        {
+            if (flyingFor != jet) (flyingFor, flyingSpeed) = (jet, TailRoom.FlyingSpeed(jet));
+            pitch = Math.Min(pitch, TailRoom.MaxPitch(jet, 0));
+            // Lifted too early, the nose only adds drag and makes the run longer: until then it stays down, or comes down after a landing.
+            if (speed < flyingSpeed * 0.96)
+            {
+                pitch -= pitch * DampFactor(2, dt);
+                s.PitchRate = Math.Min(0, s.PitchRate);
+            }
+        }
         s.Orientation.SetFromEulerYXZ(pitch, heading, bank);
         s.RollRate = 0;
         if (speed < 40 || (pitch <= 0 && s.PitchRate < 0)) s.PitchRate = 0;

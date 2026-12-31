@@ -26,6 +26,7 @@ void vertex() {
 }
 
 void fragment() {
+	HELMET_WINDOW
 	vec4 a = texture(noise_map, local.xz * grain + local.y * grain * 0.7), b = texture(noise_map, local.yz * grain * 4.3 + local.x * grain * 2.1);
 	vec3 albedo = tint * COLOR.rgb * COLOR.rgb * 10.0 * mix(1.0, 0.7 + a.r * 0.6, worn) * mix(1.0, 0.86 + b.g * 0.28, worn);
 	float r = clamp(rough + (a.g - 0.5) * 0.35 * worn + (b.r - 0.5) * 0.15 * worn, 0.05, 1.0);

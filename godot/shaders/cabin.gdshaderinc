@@ -1,6 +1,7 @@
 // Cockpit parts. They live around the pilot's eyes, not at their place in the world: far from the
 // world's center, positions are only precise to about a millimeter, which would make a cockpit shake.
 #include "gloss.gdshaderinc"
+#include "helmet.gdshaderinc"
 
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 // From the cockpit to the camera, and to the world.
@@ -18,6 +19,7 @@ uniform float gain = 1.0;
 const float CLOSE_UP = 5.0;
 
 #define PLACE_IN_COCKPIT(p, n) \
+	in_shadow = IN_SHADOW_PASS ? 1.0 : 0.0; \
 	if (IN_SHADOW_PASS) { \
 		VERTEX = (VIEW_MATRIX * (to_world * vec4(p, 1.0))).xyz; \
 		NORMAL = normalize(mat3(VIEW_MATRIX) * (mat3(to_world) * (n))); \

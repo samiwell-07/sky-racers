@@ -22,6 +22,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (helmet > 0.5) {
+		discard;
+	}
 	vec3 view = normalize(eye - spot), n = normalize(mat3(to_world) * facing), v = mat3(to_world) * view;
 	n = dot(n, v) < 0.0 ? -n : n;
 	float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);

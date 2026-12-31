@@ -75,7 +75,7 @@ From the "six prompts" reel. Built in Godot only.
 | V-22 | Living effects: sonic boom with its cone, a wake on the water when low, wind over the wings in hard pulls, and more | Copilot | Done | G-14, V-16 | `godot/src/Effects/`, `godot/src/Jets/` | Each effect appears at the speed, height or G where it would in real life |
 | V-23 | Rain and thunderstorms: streaks in the air, drops on the canopy, wet runway, lightning and thunder | Copilot | Done | V-05, G-11 | `godot/src/Effects/`, `godot/shaders/` | Rain can be chosen before a flight, shows in both views, and costs nothing when it is off |
 | V-24 | An air base beside the runway (hangars, tower, parked jets, radar, windsock) and airliners with contrails high above | Copilot | Done | V-20, V-21 | `godot/src/World/` | The start of a flight looks like a real base, jets hit what they see, and the frame time stays close to today's |
-| V-25 | Looking around in the cockpit: a gentler pull back to the front, and in the air the helmet shows the outside through the cockpit, in a round, slightly blurry picture | Copilot | Claimed | V-09 | `godot/src/Camera/`, `godot/shaders/` | In the air you see the outside in every direction; on the ground the cockpit stays solid |
+| V-25 | Looking around in the cockpit: a gentler pull back to the front, and in the air the helmet shows the outside through the cockpit, in a round, slightly blurry picture | Copilot | Done | V-09 | `godot/src/Camera/`, `godot/shaders/` | In the air you see the outside in every direction; on the ground the cockpit stays solid |
 
 V-15 to V-18 come from the "11 keywords" reel; its other keywords were already built (V-01 to V-14), and screen-space
 reflections are left out because rivers and lakes already mirror the land (V-08) at a lower cost.
@@ -103,7 +103,7 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 | F-02 | River banks look like a zigzag up close | Copilot | Done | G-06 | `godot/src/World/`, `godot/shaders/` | Banks are smooth curves from low flight |
 | F-03 | The new sea (V-15) takes about 6 ms more per frame than the old one on the target PC | Copilot | Claimed | V-15 | `godot/shaders/water.gdshader` | The sea flight of `--bench` is within 2 ms of the valley flight |
 | F-04 | The game crashed once inside the Intel graphics driver during a test run (Dec 30, 11:27 PM) | Copilot | Claimed | - | `godot/` | The cause is known and avoided, or many repeated runs pass without a crash |
-| F-05 | Following the takeoff hints ends in a crash | Copilot | Claimed | G-14, V-19 | `godot/core/Flight/`, `godot/src/` | A test takes off with every jet by doing only what the hints say, with full key presses, and none crashes |
+| F-05 | Following the takeoff hints ends in a crash | Copilot | Done | G-14, V-19 | `godot/core/Flight/`, `godot/src/` | A test takes off with every jet by doing only what the hints say, with full key presses, and none crashes |
 
 ## 5. Game features
 

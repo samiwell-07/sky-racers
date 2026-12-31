@@ -125,6 +125,7 @@ vec3 camouflage(vec2 p) {
 }
 
 void fragment() {
+	HELMET_WINDOW
 	if (all(lessThan(abs(local - cut_at), cut_half)) || (ghost < 1.0 && fract(dot(floor(FRAGCOORD.xy), vec2(0.5, 0.25))) + 0.01 > ghost)) {
 		discard;
 	}
