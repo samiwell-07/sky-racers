@@ -34,8 +34,13 @@ vec3 view_position(vec2 uv, mat4 inverse_projection) {
 	return v.xyz / v.w;
 }
 
+uniform bool plain = false;
+
 void fragment() {
 	vec2 uv = SCREEN_UV;
+	if (plain) {
+		ALBEDO = textureLod(screen, uv, 0.0).rgb + textureLod(depth_map, uv, 0.0).r * 0.0001;
+	} else {
 	vec3 view = view_position(uv, INV_PROJECTION_MATRIX);
 	float dist = length(view);
 	vec3 world = (INV_VIEW_MATRIX * vec4(view, 1.0)).xyz;
@@ -49,13 +54,12 @@ void fragment() {
 		path *= min(1.0, longest * VIEWPORT_SIZE.y / 1080.0 / max(len, 0.001));
 		if (len > 1.2) {
 			float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-			float total = 1.0;
-			for (int i = 0; i < 6; i++) {
-				vec2 at = uv + path * ((float(i) + 0.5 + noise) / 6.0 - 0.5);
-				// Never smear the sharp jet into the background.
-				float d = textureLod(depth_map, at, 0.0).r;
-				float near = -(INV_PROJECTION_MATRIX * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0)).z / (INV_PROJECTION_MATRIX * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0)).w;
-				float use = step(sharp_distance, near);
+			// Never smear the sharp jet into the background. Depth runs from 1 (near) to 0 (far).
+			vec4 edge_at = PROJECTION_MATRIX * vec4(0.0, 0.0, -sharp_distance, 1.0);
+			float total = 1.0, sharp_depth = edge_at.z / edge_at.w * 0.5 + 0.5;
+			for (int i = 0; i < 5; i++) {
+				vec2 at = uv + path * ((float(i) + 0.5 + noise) / 5.0 - 0.5);
+				float use = step(textureLod(depth_map, at, 0.0).r, sharp_depth);
 				color += textureLod(screen, at, 0.0).rgb * use;
 				total += use;
 			}
@@ -106,4 +110,5 @@ void fragment() {
 	color = mix(color, mix(vec3(grey), color, 0.2) * edge, blackout);
 	color = mix(color, vec3(grey * 0.8 + 0.1, 0.0, 0.0), redout * 0.75);
 	ALBEDO = color;
+	}
 }

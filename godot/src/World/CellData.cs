@@ -14,9 +14,11 @@ public sealed class CellData
     /// <summary>Drawn far away: conifers, broadleaves, rocks, house walls, gable roofs, low city buildings.</summary>
     public const int FarKinds = 6, TreeKinds = 2;
     public PropCell Cell = null!;
-    /// <summary>Up close, measured from the cell's corner: trees by quarter of the cell and kind, rocks, and soft shadows.</summary>
+    /// <summary>Up close, measured from the cell's corner: trees by quarter of the cell and kind, and rocks.</summary>
     public readonly float[]?[,] Trees = new float[]?[4, TreeKinds];
-    public float[]? Rocks, Shadows;
+    public float[]? Rocks;
+    /// <summary>Soft shadows, measured from the corner of the merged piece.</summary>
+    public readonly List<float> Shadows = new();
     /// <summary>From afar, measured from the corner of the merged piece. Of a closed forest, only its giants and its edge.</summary>
     public readonly List<float>[] Far = new List<float>[FarKinds];
     public readonly ForestRoof Roof = new();
@@ -51,7 +53,7 @@ public sealed class CellData
         List<float>[] far = data.Far;
         for (int k = 0; k < FarKinds; k++) far[k] = new();
         for (int k = 0; k < TreeKinds; k++) for (int q = 0; q < 4; q++) near[q, k] = new();
-        List<float> shadows = new(), stones = new();
+        List<float> shadows = data.Shadows, stones = new();
         double low = double.PositiveInfinity, high = double.NegativeInfinity;
         foreach (Tree t in cell.Trees)
         {
@@ -62,7 +64,7 @@ public sealed class CellData
             // Inside a closed forest only the giants rise above the roof.
             if (t.Cover < 0.5 || t.Height > 44) Put(far[kind], t.X - px, t.Y, t.Z - pz, t.Rotation, w, t.Height, w, tint);
             // No sun reaches the floor of a closed forest, so nothing there throws a shadow of its own.
-            if (t.Cover < 0.55) PutShadow(shadows, world, t.X, t.Y, t.Z, ox, oz, w * (t.Conifer ? 0.27 : 0.36), t.Height, kind);
+            if (t.Cover < 0.55) PutShadow(shadows, world, t.X, t.Y, t.Z, px, pz, w * (t.Conifer ? 0.27 : 0.36), t.Height, kind);
             low = Math.Min(low, t.Y);
             high = Math.Max(high, t.Y + t.Height);
         }
@@ -71,14 +73,14 @@ public sealed class CellData
             Color shade = Colors.White * (float)r.Shade;
             Put(stones, r.X - ox, r.Y, r.Z - oz, r.Rotation, r.Radius, r.Radius * r.Squash, r.Radius, shade);
             if (r.Radius > 2.2) Put(far[2], r.X - px, r.Y, r.Z - pz, r.Rotation, r.Radius, r.Radius * r.Squash, r.Radius, shade);
-            PutShadow(shadows, world, r.X, r.Y, r.Z, ox, oz, r.Radius, r.Radius * r.Squash, 2);
+            PutShadow(shadows, world, r.X, r.Y, r.Z, px, pz, r.Radius, r.Radius * r.Squash, 2);
             low = Math.Min(low, r.Y - r.Radius);
             high = Math.Max(high, r.Y + r.Radius);
         }
         foreach (Building b in cell.Buildings)
         {
             // Tall ones throw their shadow through the map in AirView; here only the darkness at their foot.
-            if (b.Grounded) PutShadow(shadows, world, b.X, b.Y, b.Z, ox, oz, b.Width / 2, b.WallHeight + b.RoofHeight * 0.6, b.Tall ? 4 : 3, b.Depth / 2, b.Heading);
+            if (b.Grounded) PutShadow(shadows, world, b.X, b.Y, b.Z, px, pz, b.Width / 2, b.WallHeight + b.RoofHeight * 0.6, b.Tall ? 4 : 3, b.Depth / 2, b.Heading);
             low = Math.Min(low, b.Y);
             if (b.Tall) continue;
             high = Math.Max(high, b.Y + b.WallHeight + b.RoofHeight);
@@ -86,7 +88,6 @@ public sealed class CellData
             if (b.RoofHeight > 0) Put(far[4], b.X - px, b.Y + b.WallHeight, b.Z - pz, b.Heading, b.Width, b.RoofHeight, b.Depth, MeshWriter.Hex(b.RoofColor));
         }
         static float[]? Pack(List<float> l) => l.Count > 0 ? l.ToArray() : null;
-        data.Shadows = Pack(shadows);
         data.Rocks = Pack(stones);
         for (int k = 0; k < TreeKinds; k++) for (int q = 0; q < 4; q++) data.Trees[q, k] = Pack(near[q, k]);
         if (cell.Forest is { } woods) data.Roof.Add(woods, new Vector3((float)(ox - px), 0, (float)(oz - pz)), ref low, ref high);
@@ -106,26 +107,29 @@ public sealed class ForestRoof
     /// <summary>Adds the roof of one cell whose corner is at `corner`.</summary>
     public void Add(ForestGrid w, Vector3 corner, ref double low, ref double high)
     {
-        const int n = ForestGrid.Points - 2, m = ForestGrid.Points;
+        // Every second point of the grid is enough for a roof.
+        const int m = ForestGrid.Points, n = (m - 1) / 2;
         var id = new int[n * n];
         Array.Fill(id, -1);
         int from = pos.Count;
+        // Closed only where everything around is: it must never reach over a road or a clearing.
+        float Cover(int k) => Math.Min(w.Cover[k], Math.Min(Math.Min(Math.Min(w.Cover[k - 1], w.Cover[k + 1]), Math.Min(w.Cover[k - m], w.Cover[k + m])), Math.Min(Math.Min(w.Cover[k - m - 1], w.Cover[k - m + 1]), Math.Min(w.Cover[k + m - 1], w.Cover[k + m + 1]))));
         int Corner(int i, int j)
         {
             if (id[j * n + i] >= 0) return id[j * n + i];
-            int k = (j + 1) * m + i + 1;
-            float s = (float)ForestGrid.Step;
+            int k = (j * 2 + 1) * m + i * 2 + 1;
+            float s = (float)ForestGrid.Step * 2;
             pos.Add(corner + new Vector3(i * s, w.Ground[k], j * s));
-            normal.Add(new Vector3(w.Ground[k - 1] - w.Ground[k + 1], 2 * s, w.Ground[k - m] - w.Ground[k + m]).Normalized());
-            color.Add(new Color(w.Cover[k], w.Conifers[k], w.Height[k]));
+            normal.Add(new Vector3(w.Ground[k - 1] - w.Ground[k + 1], s, w.Ground[k - m] - w.Ground[k + m]).Normalized());
+            color.Add(new Color(Cover(k), w.Conifers[k], w.Height[k]));
             return id[j * n + i] = pos.Count - 1;
         }
         for (int j = 0; j < n - 1; j++)
         {
             for (int i = 0; i < n - 1; i++)
             {
-                int k = (j + 1) * m + i + 1;
-                if (Math.Max(Math.Max(w.Cover[k], w.Cover[k + 1]), Math.Max(w.Cover[k + m], w.Cover[k + m + 1])) < 0.1f) continue;
+                int k = (j * 2 + 1) * m + i * 2 + 1;
+                if (Math.Max(Math.Max(Cover(k), Cover(k + 2)), Math.Max(Cover(k + m * 2), Cover(k + m * 2 + 2))) < 0.1f) continue;
                 int a = Corner(i, j), b = Corner(i + 1, j), c = Corner(i, j + 1), d = Corner(i + 1, j + 1);
                 index.AddRange(new[] { a, b, c, b, d, c });
             }
@@ -163,6 +167,7 @@ public sealed class ForestRoof
 public sealed class MergedCells
 {
     public readonly float[]?[] Buffers = new float[]?[CellData.FarKinds];
+    public float[]? Shadows;
     public Godot.Collections.Array? Canopy;
     /// <summary>Measured from the merged piece's corner.</summary>
     public Aabb Box;
@@ -180,6 +185,14 @@ public sealed class MergedCells
             }
             if (all.Count > 0) m.Buffers[k] = all.ToArray();
         }
+        var shadows = new List<float>();
+        foreach (CellData c in cells)
+        {
+            shadows.AddRange(c.Shadows);
+            c.Shadows.Clear();
+            c.Shadows.Capacity = 0;
+        }
+        if (shadows.Count > 0) m.Shadows = shadows.ToArray();
         var roof = new ForestRoof();
         foreach (CellData c in cells) roof.Add(c.Roof);
         m.Canopy = roof.Build();

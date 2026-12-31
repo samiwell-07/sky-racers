@@ -25,6 +25,7 @@ public sealed partial class Game : Node3D
     private Menus menus = null!;
     private FlightHud hud = null!;
     private HangarView? hangar;
+    private Pace pace = null!;
 
     // The world and what flies in it; replaced as a whole when another world is chosen.
     private Node3D? scene;
@@ -48,6 +49,7 @@ public sealed partial class Game : Node3D
     {
         ReadOptions();
         settings = Settings.Load();
+        pace = new Pace(GetViewport());
         controls = new Controls(settings);
         AddChild(controls);
         AddChild(view.Camera);
@@ -163,11 +165,15 @@ public sealed partial class Game : Node3D
         Viewport port = GetViewport();
         (float pixels, int cloudRows, int cloudSteps, int shadow, double detail, double trees) = settings.Quality switch
         {
-            Quality.Low => (0.67f, 160, 16, 1024, 0.85, 2600),
+            Quality.Low => (0.67f, 160, 16, 1024, 0.7, 2600),
             Quality.High => (1f, 324, 30, 4096, 1.3, 5200),
-            _ => (0.85f, 216, 22, 2048, 1.0, 3800),
+            _ => (0.85f, 216, 22, 2048, 0.85, 3800),
         };
-        port.Scaling3DScale = pixels;
+        pace.Full = pixels;
+        pace.Goal = settings.SmoothGoal;
+        pace.Reset();
+        port.AnisotropicFilteringLevel = settings.Quality switch { Quality.Low => Viewport.AnisotropicFiltering.Disabled, Quality.High => Viewport.AnisotropicFiltering.Anisotropy4X, _ => Viewport.AnisotropicFiltering.Anisotropy2X };
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(settings.Quality == Quality.High ? RenderingServer.ShadowQuality.SoftLow : RenderingServer.ShadowQuality.SoftVeryLow);
         port.Msaa3D = settings.Quality == Quality.High ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
         post.CloudDetail = (cloudRows, cloudSteps);
         RenderingServer.DirectionalShadowAtlasSetSize(shadow, true);
@@ -353,6 +359,7 @@ public sealed partial class Game : Node3D
                 FlyBench();
                 Buttons();
                 Show(dt);
+                pace.Refresh(dt);
                 break;
             case Phase.Paused:
                 post.Refresh(ToGodot(weather.Wind), 0);

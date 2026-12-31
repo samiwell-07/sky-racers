@@ -4,13 +4,14 @@ using SkyRacers.Core;
 
 namespace SkyRacers;
 
-/// <summary>The shapes of trees and rocks, each in three levels of detail. Trees are 1 m high and get scaled.</summary>
+/// <summary>The shapes of trees and rocks in levels of detail: 0 to 2, and 3 for trees seen only from afar. Trees are 1 m high and get scaled.</summary>
 public static class PropMeshes
 {
     /// <summary>Spruce: a trunk under drooping, jagged tiers of branches.</summary>
     public static ArrayMesh Conifer(int detail)
     {
         var w = new MeshWriter();
+        if (detail == 3) return Far(0.31f, 0.10f, 0.10f, 1, new Color(0.050f, 0.088f, 0.036f), new Color(0.030f, 0.056f, 0.025f));
         int tiers = detail == 0 ? 7 : detail == 1 ? 3 : 1, spikes = detail == 0 ? 9 : detail == 1 ? 6 : 5;
         var bark = new Color(0.075f, 0.05f, 0.035f);
         if (detail < 2) Cone(w, 0, 0.32f, 0.022f, 0.016f, detail == 0 ? 5 : 3, bark);
@@ -48,6 +49,7 @@ public static class PropMeshes
     public static ArrayMesh Broadleaf(int detail)
     {
         var w = new MeshWriter();
+        if (detail == 3) return Far(0.33f, 0.56f, 0.24f, 0.95f, new Color(0.088f, 0.126f, 0.034f), new Color(0.042f, 0.060f, 0.018f));
         if (detail < 2) Cone(w, 0, 0.5f, 0.032f, 0.02f, detail == 0 ? 5 : 3, new Color(0.13f, 0.105f, 0.08f));
         int balls = detail == 0 ? 12 : detail == 1 ? 3 : 1;
         for (int b = 0; b < balls; b++)
@@ -59,6 +61,27 @@ public static class PropMeshes
                 float shade = Mathf.Clamp(0.45f + (p.Y - 0.45f) * 1.3f, 0.25f, 1) * (0.75f + 0.5f * Frac(Mathf.Sin(p.X * 91 + p.Z * 53) * 91.7f));
                 return new Color(0.105f, 0.15f, 0.04f) * shade;
             }, 0.7f);
+        }
+        return w.Build();
+    }
+
+    /// <summary>A tree of ten triangles: a ring of five corners, one above and one below it.</summary>
+    private static ArrayMesh Far(float radius, float ring, float bottom, float top, Color light, Color dark)
+    {
+        var w = new MeshWriter();
+        Vector3 up = new(0, top, 0), down = new(0, bottom, 0);
+        for (int i = 0; i < 5; i++)
+        {
+            Vector3 At(int k) => new(Mathf.Cos(k % 5 * Mathf.Tau / 5) * radius * (k % 5 % 2 == 0 ? 1.06f : 0.92f), ring, Mathf.Sin(k % 5 * Mathf.Tau / 5) * radius);
+            Vector3 a = At(i), b = At(i + 1);
+            Vector3 Round(Vector3 p) => new Vector3(p.X, radius * 0.55f, p.Z).Normalized();
+            w.Add(a, Round(a), light);
+            w.Add(up, Vector3.Up, light * 1.05f);
+            w.Add(b, Round(b), light);
+            if (ring - bottom < 0.05f) continue;
+            w.Add(a, Round(a), light);
+            w.Add(b, Round(b), light);
+            w.Add(down, Vector3.Up, dark);
         }
         return w.Build();
     }

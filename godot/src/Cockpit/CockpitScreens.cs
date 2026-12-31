@@ -5,43 +5,47 @@ using SkyRacers.Core;
 namespace SkyRacers;
 
 /// <summary>
-/// The cockpit's live screens, side by side in one picture: radar, systems, attitude, and a fourth
+/// The cockpit's live screens: radar, systems, attitude, and a fourth
 /// square with the warning lamps (top) and the small text screen (bottom).
 /// </summary>
-public sealed partial class CockpitScreens : SubViewport
+public sealed partial class CockpitScreens : Node
 {
     public const int Square = 512;
-    private readonly FlightData data;
+    private const double PerSecond = 48;
+    private readonly SubViewport[] ports;
     private readonly Page[] pages;
+    private double clock;
     private int turn;
 
     public CockpitScreens(FlightData data)
     {
-        this.data = data;
-        Size = new Vector2I(Square * 4, Square);
-        Disable3D = true;
-        RenderTargetUpdateMode = UpdateMode.Once;
         pages = new Page[] { new RadarPage(data), new SystemsPage(data), new AttitudePage(data), new LampPage(data) };
+        ports = new SubViewport[pages.Length];
         for (int i = 0; i < pages.Length; i++)
         {
-            pages[i].Position = new Vector2(i * Square, 0);
             pages[i].Size = new Vector2(Square, Square);
-            pages[i].ClipContents = true;
-            AddChild(pages[i]);
+            ports[i] = new SubViewport { Size = new Vector2I(Square, Square), Disable3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+            ports[i].AddChild(pages[i]);
+            AddChild(ports[i]);
         }
     }
 
-    /// <summary>Part of the picture that holds a page, for texture coordinates.</summary>
+    public ViewportTexture Picture(int page) => ports[page].GetTexture();
+
+    /// <summary>Part of the (imagined) common picture that holds a page, for texture coordinates.</summary>
     public static Rect2 Area(int page) => new(page / 4f, 0, 0.25f, 1);
 
-    /// <summary>Redraws every second frame: enough for instruments, half the work.</summary>
-    public void Refresh()
+    /// <summary>Redraws one page at a time, so that no single frame takes longer than the others. Attitude has every second turn.</summary>
+    public void Refresh(double dt)
     {
-        if (turn++ % 2 != 0) return;
-        foreach (Page p in pages) p.QueueRedraw();
-        RenderTargetUpdateMode = UpdateMode.Once;
+        clock += dt * PerSecond;
+        if (clock < 1) return;
+        clock = Math.Min(clock - 1, 1);
+        int page = turn % 2 == 0 ? 2 : new[] { 0, 1, 3 }[turn / 2 % 3];
+        turn++;
+        pages[page].QueueRedraw();
+        ports[page].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
-
     private abstract partial class Page : Control
     {
         protected static readonly Color Green = new(0.3f, 1, 0.5f), Dim = new(0.12f, 0.45f, 0.24f), Amber = new(1, 0.72f, 0.2f), Red = new(1, 0.25f, 0.2f), Cyan = new(0.4f, 0.85f, 1), White = new(0.88f, 0.94f, 0.92f);
@@ -261,11 +265,14 @@ public sealed partial class HeadUpPicture : SubViewport
 
     public HeadUpPicture(FlightData data)
     {
-        Size = new Vector2I(768, 768);
+        // Drawn 768 wide, stored smaller: still finer than the screen shows it.
+        Size = new Vector2I(560, 560);
+        Size2DOverride = new Vector2I(768, 768);
+        Size2DOverrideStretch = true;
         Disable3D = true;
         TransparentBg = true;
         RenderTargetUpdateMode = UpdateMode.Once;
-        AddChild(drawing = new Drawing(data) { Size = Size });
+        AddChild(drawing = new Drawing(data) { Size = Size2DOverride });
     }
 
     public void Refresh()

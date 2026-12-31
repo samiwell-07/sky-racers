@@ -15,8 +15,9 @@ namespace SkyRacers;
 /// </summary>
 public sealed partial class PropView : Node3D
 {
-    private const double UploadBudgetMs = 1.5, NearReach = 850, PrepareReach = NearReach + 260, ChunkSize = PropCell.Size * CellData.ChunkCells;
-    private static readonly double[] DetailLimits = { 105, 380 };
+    private const double UploadBudgetMs = 1.5, NearReach = 620, PrepareReach = NearReach + 260, ChunkSize = PropCell.Size * CellData.ChunkCells;
+    private const float ShadowReach = 1000;
+    private static readonly double[] DetailLimits = { 95, 300 };
 
     /// <summary>A cell close enough for full detail. Made ahead of time, shown when it is time.</summary>
     private sealed class NearCell
@@ -63,8 +64,8 @@ public sealed partial class PropView : Node3D
         this.field = field;
         this.horizon = horizon;
         Name = "Props";
-        conifers = Enumerable.Range(0, 3).Select(PropMeshes.Conifer).ToArray();
-        broadleaves = Enumerable.Range(0, 3).Select(PropMeshes.Broadleaf).ToArray();
+        conifers = Enumerable.Range(0, 4).Select(PropMeshes.Conifer).ToArray();
+        broadleaves = Enumerable.Range(0, 4).Select(PropMeshes.Broadleaf).ToArray();
         rocks = Enumerable.Range(0, 3).Select(PropMeshes.Rock).ToArray();
         ArrayMesh box = PropMeshes.Walls();
         ShaderMaterial Material(string name)
@@ -108,13 +109,13 @@ public sealed partial class PropView : Node3D
         house.SetShaderParameter("house", true);
         ShaderMaterial tower = Tower(0);
         // In the order of CellData's far kinds.
-        farMeshes = new[] { conifers[2], broadleaves[2], rocks[2], box, PropMeshes.Roof(), box };
+        farMeshes = new[] { conifers[3], broadleaves[3], rocks[2], box, PropMeshes.Roof(), box };
         farMaterials = new Godot.Material[] { leavesFar, leavesFar, Rock(true), house, roof, tower };
         structureMaterial = concrete;
         canopyMaterial = canopy;
         shadowMaterial = Material("shadow");
         shadowMaterial.RenderPriority = -90;
-        shadowMaterial.SetShaderParameter("reach", (float)NearReach);
+        shadowMaterial.SetShaderParameter("reach", ShadowReach);
         var q = new MeshWriter();
         foreach (var (u, v) in new[] { (0f, -1f), (1f, -1f), (1f, 1f), (0f, -1f), (1f, 1f), (0f, 1f) }) q.Add(new Vector3(u, 0, v), Vector3.Up, Colors.White);
         shadowMesh = q.Build();
@@ -138,7 +139,7 @@ public sealed partial class PropView : Node3D
         set
         {
             shadowsVisible = value;
-            foreach (NearCell c in near.Values) if (c.Node.GetNodeOrNull<Node3D>("Shadows") is { } s) s.Visible = value;
+            foreach (Chunk c in chunks.Values) if (c.Node?.GetNodeOrNull<Node3D>("Shadows") is { } s) s.Visible = value;
         }
     }
 
@@ -246,6 +247,13 @@ public sealed partial class PropView : Node3D
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, m.Canopy);
             node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = canopyMaterial, CustomAabb = m.Box, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
+        if (m.Shadows is { } shade)
+        {
+            MultiMeshInstance3D soft = Many(node, shade, shadowMesh, shadowMaterial, m.Box.Grow(20)).Node;
+            soft.Name = "Shadows";
+            soft.Visible = shadowsVisible;
+            soft.VisibilityRangeEnd = ShadowReach + (float)ChunkSize * 0.75f;
+        }
         AddChild(node);
         chunk.Node = node;
         horizon.Add(node, new Aabb(node.Position + m.Box.Position, m.Box.Size));
@@ -289,12 +297,6 @@ public sealed partial class PropView : Node3D
             for (int k = 0; k < CellData.TreeKinds; k++) if (data.Trees[q, k] is { } trees) cell.Parts.Add((Many(cell.Node, trees, Trees(k)[2], leaves, box).Mesh, k, q));
         }
         if (data.Rocks is { } stones) cell.Rocks = Many(cell.Node, stones, rocks[1], rockMaterial, whole).Mesh;
-        if (data.Shadows is { } shade)
-        {
-            MultiMeshInstance3D node = Many(cell.Node, shade, shadowMesh, shadowMaterial, whole.Grow(20)).Node;
-            node.Name = "Shadows";
-            node.Visible = shadowsVisible;
-        }
         AddChild(cell.Node);
         horizon.Add(cell.Node, new Aabb(cell.Node.Position + whole.Position, whole.Size));
         return cell;

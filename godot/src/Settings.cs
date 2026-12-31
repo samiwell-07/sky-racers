@@ -22,6 +22,9 @@ public sealed class Settings
     /// <summary>Flights start in the cockpit.</summary>
     public bool CockpitView { get; set; } = true;
 
+    /// <summary>Lowers the resolution for a moment when the frame rate drops below this; 0 = never.</summary>
+    public double SmoothGoal { get; set; } = 40;
+
     public Quality Quality { get; set; } = Quality.Medium;
     /// <summary>0 = off, 1 = normal, 2 = strong.</summary>
     public double BlurStrength { get; set; } = 1;

@@ -11,9 +11,10 @@ namespace SkyRacers;
 /// Development options (after "--"). They skip the menus and keep the player's settings file as it is.
 ///   --shot file.png [--after 0.4,1.2]   fly, save pictures at these seconds, quit
 ///   --bench [file.csv]                  fly the same five flights as always, save their frame times, quit
+///   --bench --ab                        for each flight, what every part of the picture costs, quit
 ///   --profile                           measure what each part of the picture costs, quit
 ///   --screen main|free|settings|pause|hangar [--tab n]   show that screen instead of flying
-///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality   set the scene
+///   --seed, --classic, --hour, --clouds, --jet, --view cockpit, --blur, --quality, --smooth fps   set the scene
 ///   --river height, --city height [--out radii], --at x,y,z, --yaw degrees, --speed   set the place
 ///   --press Enter@1.5,Down@2           press keys at these seconds, like a player
 ///   --hide clouds,post,trees,shadows,ground,runway,beams   leave these out, to find where a fault comes from
@@ -54,6 +55,7 @@ public sealed partial class Game
         settings.JetId = options.GetValueOrDefault("jet", settings.JetId);
         settings.CockpitView = options.GetValueOrDefault("view") == "cockpit";
         settings.Quality = Enum.TryParse(options.GetValueOrDefault("quality", "High"), true, out Quality q) ? q : Quality.High;
+        settings.SmoothGoal = Number("smooth", 0);
         settings.ClassicWorld = options.ContainsKey("classic");
         settings.Seed = options.GetValueOrDefault("seed", "42");
         if (Numbers("stick") is { } s) scripted = new FlightControls { Pitch = s[0], Roll = s[1], ThrottleLever = s[2] };

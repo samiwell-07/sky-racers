@@ -81,8 +81,8 @@ Target PC: Intel UHD Graphics, i5-1035G1, 1920x1080. If the game is smooth there
 
 | ID | Item | Owner | Status | Needs | Area | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| P-01 | View culling: do not draw what the camera cannot see (off screen, or hidden behind mountains) | Copilot | Claimed | G-06 | `godot/src/World/` | Draw counts drop when looking away, with nothing popping in when you turn fast |
-| P-02 | Frame-time test: the same flight every time, results saved to a file | Copilot | Claimed | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
+| P-01 | View culling: do not draw what the camera cannot see (off screen, or hidden behind mountains) | Copilot | Done | G-06 | `godot/src/World/` | Draw counts drop when looking away, with nothing popping in when you turn fast |
+| P-02 | Frame-time test: the same flight every time, results saved to a file | Copilot | Done | G-06 | `godot/src/Tools/` | One command prints average and worst frame times |
 | P-04 | Draw the scenery once per frame: it is drawn a second time only for the sun's shadow map | Copilot | Done | G-06 | `godot/shaders/` | Frame time on the target PC drops and the picture looks the same |
 | P-03 | Low, Medium and High quality levels, measured on the target PC | Copilot | Claimed | P-01, P-02, V-01 to V-06 | `godot/src/` | Each level's frame rate is written down here from a P-02 run |
 

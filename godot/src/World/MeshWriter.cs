@@ -62,8 +62,26 @@ public sealed class MeshWriter
     {
         var mesh = new ArrayMesh();
         if (positions.Count == 0) return mesh;
+        // Corners that are the same in every way are stored, and later computed, only once.
+        var known = new Dictionary<(Vector3, Vector3, Color, Vector2), int>(positions.Count);
+        var index = new int[positions.Count];
+        int count = 0;
+        for (int i = 0; i < index.Length; i++)
+        {
+            var corner = (positions[i], normals[i].Snapped(0.0005f), colors[i], uvs[i]);
+            if (known.TryGetValue(corner, out int same))
+            {
+                index[i] = same;
+                continue;
+            }
+            known[corner] = index[i] = count;
+            (positions[count], normals[count], colors[count], uvs[count]) = (positions[i], normals[i], colors[i], uvs[i]);
+            count++;
+        }
+        foreach (Action<int, int> cut in new Action<int, int>[] { positions.RemoveRange, normals.RemoveRange, colors.RemoveRange, uvs.RemoveRange }) cut(count, index.Length - count);
         var a = new Godot.Collections.Array();
         a.Resize((int)Mesh.ArrayType.Max);
+        a[(int)Mesh.ArrayType.Index] = index;
         a[(int)Mesh.ArrayType.Vertex] = positions.ToArray();
         a[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         a[(int)Mesh.ArrayType.Color] = WideColors ? colors.ConvertAll(c => new Color(Mathf.Sqrt(c.R / 10), Mathf.Sqrt(c.G / 10), Mathf.Sqrt(c.B / 10), c.A)).ToArray() : colors.ToArray();

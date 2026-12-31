@@ -164,8 +164,8 @@ public sealed partial class CockpitView
 
         MoveHands(shake, (float)dt);
         Locate(head, jet, sun);
-        screens.Refresh();
-        headUp.Refresh();
+        if (ScreensOn) screens.Refresh(dt);
+        if (HeadUpOn) headUp.Refresh();
     }
 
     private void MoveHands(Vector3 shake, float dt)
@@ -212,6 +212,9 @@ public sealed partial class CockpitView
 
     /// <summary>Where the pilot wants the gear lever; the hand goes there when it changes.</summary>
     public bool? WantGear { get; set; }
+    /// <summary>For measuring what the live screens cost.</summary>
+    public bool ScreensOn { get; set; } = true;
+    public bool HeadUpOn { get; set; } = true;
 
     private void Begin(HandPose from)
     {

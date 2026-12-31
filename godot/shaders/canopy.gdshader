@@ -18,7 +18,7 @@ varying float lit;
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float dist = length(root - CAMERA_POSITION_WORLD), cover = smoothstep(0.12, 0.6, COLOR.r), tall = COLOR.b * mix(27.0, 34.0, COLOR.g);
-	far = smoothstep(420.0, 950.0, dist);
+	far = smoothstep(300.0, 700.0, dist);
 	float bump = textureLod(noise_map, root.xz / 170.0, 0.0).r - 0.45;
 	float lift = tall * (mix(0.34, 0.80, far) + bump * mix(0.1, 0.42, far));
 	VERTEX.y += mix(-2.5, lift, cover) * (1.0 - smoothstep(view_distance * 0.86, view_distance * 0.99, dist));

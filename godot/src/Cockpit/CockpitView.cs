@@ -39,9 +39,9 @@ public sealed partial class CockpitView : Node3D
         AddChild(headUp = new HeadUpPicture(data));
         cabin = Material("cabin");
         printed = Material("cabin", ("has_art", true));
-        display = Material("screen", ("picture", screens.GetTexture()));
+        display = Material("screen", ("page_0", screens.Picture(0)), ("page_1", screens.Picture(1)), ("page_2", screens.Picture(2)), ("page_3", screens.Picture(3)));
         hudGlass = Material("cockpit_glass", ("picture", headUp.GetTexture()), ("head_up", true));
-        canopy = Material("cockpit_glass");
+        canopy = Material("canopy_glass");
         leftGlove = Material("glove");
         rightGlove = Material("glove");
         canopy.RenderPriority = 1;
@@ -98,8 +98,14 @@ public sealed partial class CockpitView : Node3D
         var node = new MeshInstance3D { Mesh = w.Out.Build(), MaterialOverride = m, CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
         parent.AddChild(node);
         parts.Add(node);
+        triangles.Add((parent == this ? $"part {parts.Count}" : parent.Name, w.Out.Triangles));
         return node;
     }
+
+    private readonly List<(string, int)> triangles = new();
+    /// <summary>For measuring: how many triangles each part has, and switching all of them off.</summary>
+    public string Census => string.Join(", ", triangles) + $", hand {Hand.Mesh.SurfaceGetArrayIndexLen(0) / 3}";
+    public bool Drawn { set => parts.ForEach(p => p.Visible = value); }
 
     private Node3D Pivot(Transform3D at, Node3D? parent = null)
     {
@@ -132,7 +138,7 @@ public sealed partial class CockpitView : Node3D
             Vector3 head = new Basis(Vector3.Right, -0.42f) * (q - new Vector3(-0.001f, 0.153f, -0.003f));
             return Sculpt.Smin(d, Sculpt.Box(head, new Vector3(0.0205f, 0.0135f, 0.0235f), 0.009f), 0.012f);
         }
-        w.Sculpted(Shape, new Aabb(new Vector3(-0.036f, 0.030f, -0.042f), new Vector3(0.074f, 0.152f, 0.088f)), 0.0021f, grip);
+        w.Sculpted(Shape, new Aabb(new Vector3(-0.036f, 0.030f, -0.042f), new Vector3(0.074f, 0.152f, 0.088f)), 0.0032f, grip);
         // Thumb controls on the head, which faces up and back.
         Transform3D top = new(new Basis(Vector3.Right, 0.42f), new Vector3(-0.001f, 0.153f, -0.003f));
         w.Place(top * new Transform3D(Basis.Identity, new Vector3(0, 0.0125f, -0.008f)));
@@ -167,7 +173,7 @@ public sealed partial class CockpitView : Node3D
             return Sculpt.Smin(d, Sculpt.Rod(q, middle + axis * 0.012f, new Vector3(0, 0.012f, 0.002f), 0.0135f, 0.0085f), 0.014f);
         }
         var w = new PartWriter();
-        w.Sculpted(Shape, new Aabb(new Vector3(-0.075f, 0.002f, -0.040f), new Vector3(0.150f, 0.150f, 0.080f)), 0.0021f, grip);
+        w.Sculpted(Shape, new Aabb(new Vector3(-0.075f, 0.002f, -0.040f), new Vector3(0.150f, 0.150f, 0.080f)), 0.0032f, grip);
         w.Box(new Vector3(0, 0.006f, 0), new Vector3(0.012f, 0.016f, 0.030f), 0.002f, steel);
         // Switches on the inner face.
         Transform3D face = new Transform3D(new Basis(Vector3.Back, ThrottleTilt - Mathf.Pi / 2), middle - axis * 0.0625f);

@@ -39,6 +39,8 @@ public sealed partial class PostView : Node3D
         quad.Position = new Vector3(0, 0, -1);
     }
 
+    /// <summary>Shows the picture as it is, for measuring.</summary>
+    public bool Plain { set => post.SetShaderParameter("plain", value); }
     /// <summary>The full-screen pass itself, for measuring.</summary>
     public bool Enabled { get => quad.Visible; set => quad.Visible = value; }
     public float Cover { get; set; } = 0.45f;

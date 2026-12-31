@@ -442,7 +442,7 @@ public sealed class CockpitParts
             return best + 0.0022f * Mathf.Sin(q.Z * 95 + Mathf.Sin(q.X * 60) * 1.6f) + 0.0018f * Mathf.Sin(q.X * 70 + q.Z * 41);
         }
         Body.Place(Vector3.Zero);
-        Body.Sculpted(Leg, new Aabb(new Vector3(-0.23f, -0.80f, -0.60f), new Vector3(0.46f, 0.46f, 0.85f)), 0.011f, Cloth);
+        Body.Sculpted(Leg, new Aabb(new Vector3(-0.23f, -0.80f, -0.60f), new Vector3(0.46f, 0.46f, 0.85f)), 0.016f, Cloth);
         // Upper arms, seen when looking down at the elbows.
         float Arm(Vector3 q)
         {
@@ -454,7 +454,7 @@ public sealed class CockpitParts
             }
             return best + 0.0022f * Mathf.Sin(q.Z * 80 - q.Y * 70 + Mathf.Sin(q.X * 50) * 1.4f);
         }
-        Body.Sculpted(Arm, new Aabb(new Vector3(-0.43f, -0.38f, -0.13f), new Vector3(0.86f, 0.28f, 0.42f)), 0.010f, Cloth);
+        Body.Sculpted(Arm, new Aabb(new Vector3(-0.43f, -0.38f, -0.13f), new Vector3(0.86f, 0.28f, 0.42f)), 0.015f, Cloth);
         // Ejection handle between the knees.
         Body.Tube(s => new Vector3(Mathf.Cos(s * Mathf.Pi) * 0.035f, -0.53f + Mathf.Sin(s * Mathf.Pi) * 0.075f, -0.16f), 20, 0.0075f, 0.0075f, 10, YellowPaint);
     }

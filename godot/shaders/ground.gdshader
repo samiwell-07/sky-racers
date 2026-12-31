@@ -21,21 +21,39 @@ void vertex() {
 	world_normal = NORMAL;
 }
 
+// Average color of each layer (linear), and how dark its hollows are on average.
+const vec4 AVERAGE[8] = {
+	vec4(0.1706, 0.1234, 0.0271, 0.5354), vec4(0.0828, 0.0787, 0.0134, 0.9585), vec4(0.2323, 0.1458, 0.0840, 0.9150), vec4(0.1727, 0.1232, 0.0518, 0.7826),
+	vec4(0.2594, 0.2598, 0.3157, 0.9702), vec4(0.2818, 0.2384, 0.1952, 0.7145), vec4(0.1118, 0.1106, 0.0980, 0.7205), vec4(0.2913, 0.2489, 0.1187, 0.4773)
+};
+
 // One layer seen from above; `bump` is added to the normal. Dividing by a very blurred copy removes
-// the photo's own light and dark patches, which would show up as a grid.
-vec4 flat_layer(vec2 p, vec2 dx, vec2 dy, float layer, float scale, inout vec3 bump, float weight) {
-	vec4 c = textureGrad(ground_color, vec3(p * scale, layer), dx * scale, dy * scale);
+// the photo's own light and dark patches, which would show up as a grid. Far away (not `close`) the
+// fine bumps and hollows are smaller than a pixel: their average does.
+vec4 flat_layer(vec2 p, vec2 dx, vec2 dy, float layer, float scale, inout vec3 bump, float weight, bool close) {
+	vec4 c = textureGrad(ground_color, vec3(p * scale, layer), dx * scale, dy * scale), average = AVERAGE[int(layer)];
+	vec3 local = textureLod(ground_color, vec3(p * scale, layer), 6.5).rgb;
+	c.rgb *= mix(vec3(1.0), average.rgb / max(local, vec3(0.01)), 0.85);
+	if (!close) {
+		return vec4(c.rgb * mix(0.55, 1.0, average.w), c.a) * weight;
+	}
 	vec4 d = textureGrad(ground_detail, vec3(p * scale, layer), dx * scale, dy * scale);
-	vec3 local = textureLod(ground_color, vec3(p * scale, layer), 6.5).rgb, average = textureLod(ground_color, vec3(0.5, 0.5, layer), 10.0).rgb;
-	c.rgb *= mix(vec3(1.0), average / max(local, vec3(0.01)), 0.85);
 	bump += vec3(d.x - 0.5, 0.0, 0.5 - d.y) * 2.0 * weight;
 	return vec4(c.rgb * mix(0.55, 1.0, d.w), c.a) * weight;
 }
 
 // A layer projected from whichever sides face the surface, so neither cliffs nor high plains stretch.
-vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, inout vec3 bump, float weight) {
+vec4 steep_layer(vec3 p, vec3 dx, vec3 dy, vec3 n, float layer, float scale, inout vec3 bump, float weight, bool close) {
+	if (!close) {
+		// The one side that faces the surface most.
+		vec3 a = abs(n);
+		vec2 q = a.y > max(a.x, a.z) ? p.xz : (a.x > a.z ? vec2(p.z, -p.y) : vec2(p.x, -p.y)), qx = a.y > max(a.x, a.z) ? dx.xz : (a.x > a.z ? dx.zy : dx.xy), qy = a.y > max(a.x, a.z) ? dy.xz : (a.x > a.z ? dy.zy : dy.xy);
+		vec4 c = textureGrad(ground_color, vec3(q * scale, layer), qx * scale, qy * scale);
+		return vec4(c.rgb * mix(0.4, 1.0, AVERAGE[int(layer)].w), c.a) * weight;
+	}
 	vec3 w = pow(abs(n), vec3(7.0));
-	w = max(w / (w.x + w.y + w.z) - 0.06, vec3(0.0));
+	// Sides that hardly count are left out: each one costs two lookups.
+	w = max(w / (w.x + w.y + w.z) - 0.17, vec3(0.0));
 	w /= w.x + w.y + w.z;
 	vec4 total = vec4(0.0);
 	if (w.x > 0.0) {
@@ -73,6 +91,8 @@ void fragment() {
 	float far = smoothstep(500.0, 2600.0, dist);
 	float zoom = mix(1.0, 0.27, step(0.5, far + (mid.b - 0.5) * 0.6));
 
+	bool close = dist < 1300.0 + mid.b * 900.0;
+
 	float steep = smoothstep(0.2, 0.36, slope + (mid.r - 0.5) * 0.16 + (big.g - 0.5) * 0.06);
 	steep = max(steep, smoothstep(snow_line - 220.0, snow_line, world_pos.y + (patches - 0.5) * 260.0) * 0.75);
 	float snow = smoothstep(snow_line - 40.0, snow_line + 130.0, world_pos.y + (patches - 0.5) * 240.0 + hollow * 380.0);
@@ -83,19 +103,20 @@ void fragment() {
 	vec3 bump = vec3(0.0);
 	vec4 col = vec4(0.0);
 	float soft = (1.0 - steep) * (1.0 - snow) * (1.0 - sand) * (1.0 - paved);
-	if (soft > 0.01) {
+	if (soft > 0.03) {
 		float green = smoothstep(0.38, 0.6, patches + (mid.a - 0.5) * 0.4);
+		green = green < 0.06 ? 0.0 : (green > 0.94 ? 1.0 : green);
 		float high = smoothstep(180.0, 480.0, world_pos.y);
-		if (green < 0.98) {
-			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 0.0, zoom / 34.0, bump, soft * (1.0 - green)) * vec4(mix(vec3(0.92, 1.02, 0.95), vec3(0.98, 0.9, 0.86), high), 1.0);
+		if (green < 0.94) {
+			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 0.0, zoom / 34.0, bump, soft * (1.0 - green), close) * vec4(mix(vec3(0.92, 1.02, 0.95), vec3(0.98, 0.9, 0.86), high), 1.0);
 		}
-		if (green > 0.02) {
-			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 1.0, zoom / 46.0, bump, soft * green) * vec4(mix(vec3(1.12, 1.2, 1.05), vec3(1.15, 0.98, 0.85), high), 1.0);
+		if (green > 0.06) {
+			col += flat_layer(world_pos.xz, dx.xz, dy.xz, 1.0, zoom / 46.0, bump, soft * green, close) * vec4(mix(vec3(1.12, 1.2, 1.05), vec3(1.15, 0.98, 0.85), high), 1.0);
 		}
 		// Needles and old leaves under the trees.
 		if (woods > 0.02 && dist < view_distance) {
 			vec3 ignored = vec3(0.0);
-			col.rgb = mix(col.rgb, flat_layer(world_pos.xz, dx.xz, dy.xz, 7.0, 1.0 / 17.0, ignored, soft).rgb * 0.7, woods);
+			col.rgb = mix(col.rgb, flat_layer(world_pos.xz, dx.xz, dy.xz, 7.0, 1.0 / 17.0, ignored, soft, close).rgb * 0.7, woods);
 		}
 		// The photos are greener than grass seen from a jet.
 		col.rgb = mix(col.rgb, vec3(dot(col.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.98, 1.0, 0.86), 0.36);
@@ -103,14 +124,15 @@ void fragment() {
 		col.rgb *= mix(0.72, 1.0, smoothstep(0.0, 0.12, info.a));
 	}
 	float stone = steep * (1.0 - snow) * (1.0 - paved);
-	if (stone > 0.01) {
+	if (stone > 0.03) {
 		// Mossy cliffs low down, bare grey rock higher up.
 		float bare = clamp(smoothstep(140.0, 460.0, world_pos.y + (patches - 0.5) * 300.0) + smoothstep(0.5, 0.75, slope), 0.0, 1.0);
-		if (bare < 0.98) {
-			col += steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare)) * vec4(0.95, 0.95, 1.0, 1.0);
+		bare = bare < 0.07 ? 0.0 : (bare > 0.93 ? 1.0 : bare);
+		if (bare < 0.93) {
+			col += steep_layer(world_pos, dx, dy, n, 3.0, zoom / 58.0, bump, stone * (1.0 - bare), close) * vec4(0.95, 0.95, 1.0, 1.0);
 		}
-		if (bare > 0.02) {
-			vec4 r = steep_layer(world_pos, dx, dy, n, 2.0, zoom / 62.0, bump, stone * bare);
+		if (bare > 0.07) {
+			vec4 r = steep_layer(world_pos, dx, dy, n, 2.0, zoom / 62.0, bump, stone * bare, close);
 			float grey = dot(r.rgb, vec3(0.35, 0.45, 0.2));
 			vec3 tint = mix(vec3(0.88, 0.94, 1.02), vec3(1.05, 0.98, 0.9), mid.g);
 			// Faint layers in the rock.
@@ -120,16 +142,16 @@ void fragment() {
 	}
 	if (snow > 0.01) {
 		float weight = snow * (1.0 - paved);
-		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 4.0, zoom / 80.0, bump, weight);
+		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 4.0, zoom / 80.0, bump, weight, close);
 		col += vec4(mix(s.rgb, vec3(0.86, 0.9, 0.96) * weight, 0.78), s.a);
 	}
 	float beach = sand * (1.0 - steep) * (1.0 - snow) * (1.0 - paved);
 	if (beach > 0.01) {
-		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 5.0, zoom / 16.0, bump, beach);
+		vec4 s = flat_layer(world_pos.xz, dx.xz, dy.xz, 5.0, zoom / 16.0, bump, beach, close);
 		col += s * vec4(vec3(1.05, 1.0, 0.9) * mix(0.55, 1.1, smoothstep(0.02, 0.09, info.a)), 1.0);
 	}
 	if (paved > 0.01) {
-		col += flat_layer(world_pos.xz, dx.xz, dy.xz, 6.0, 1.0 / 11.0, bump, paved) * vec4(vec3(0.72), 1.0);
+		col += flat_layer(world_pos.xz, dx.xz, dy.xz, 6.0, 1.0 / 11.0, bump, paved, close) * vec4(vec3(0.72), 1.0);
 	}
 	vec3 albedo = col.rgb * mix(0.82, 1.16, big.a) * mix(0.9, 1.1, mid.r);
 

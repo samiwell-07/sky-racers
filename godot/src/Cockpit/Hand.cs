@@ -246,7 +246,7 @@ public sealed class Hand
 
     private static ArrayMesh MakeSkin()
     {
-        Sculpt.Result r = Sculpt.Mesh(Skinned, new Aabb(new Vector3(-0.125f, -0.058f, -0.222f), new Vector3(0.195f, 0.098f, 0.292f)), 0.0027f);
+        Sculpt.Result r = Sculpt.Mesh(Skinned, new Aabb(new Vector3(-0.125f, -0.058f, -0.222f), new Vector3(0.195f, 0.098f, 0.292f)), 0.0040f);
         var color = new Color[r.Points.Length];
         Parallel.For(0, color.Length, i =>
         {
@@ -269,7 +269,7 @@ public sealed class Hand
     /// <summary>The flight suit's sleeve, with a hem and folds that bunch up at the wrist.</summary>
     private static void Sleeve(MeshWriter w)
     {
-        const int around = 40, along = 46;
+        const int around = 28, along = 34;
         const float start = 0.038f, length = 0.34f;
         Vector3 P(int i, int j)
         {
